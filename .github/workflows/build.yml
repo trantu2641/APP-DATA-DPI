@@ -28,7 +28,7 @@ jobs:
 
 
       # ==========================================================
-      # INSTALL HOMEBREW
+      # HOMEBREW
       # ==========================================================
       - name: Setup Homebrew
         shell: bash
@@ -37,33 +37,25 @@ jobs:
 
           brew update
 
-          echo "=== Homebrew ==="
-          brew --version
-
 
       # ==========================================================
-      # INSTALL LDID
+      # LDID
       # ==========================================================
       - name: Install ldid
         shell: bash
         run: |
           set -euo pipefail
 
-          if command -v ldid >/dev/null 2>&1; then
-            echo "ldid already exists"
-          else
+          if ! command -v ldid >/dev/null 2>&1; then
             brew install ldid
           fi
-
-          echo
-          echo "=== ldid ==="
 
           command -v ldid
           ldid -h || true
 
 
       # ==========================================================
-      # INSTALL ROOT HIDE THEOS
+      # ROOT HIDE THEOS
       # ==========================================================
       - name: Install RootHide Theos
         shell: bash
@@ -80,9 +72,6 @@ jobs:
           echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
           echo "$HOME/theos/bin" >> "$GITHUB_PATH"
 
-          echo
-          echo "=== Theos ==="
-
           git -C "$HOME/theos" rev-parse --short HEAD
 
 
@@ -98,18 +87,14 @@ jobs:
 
           "$THEOS/bin/update-theos"
 
-          echo
-          echo "=== Theos vendor ==="
-
           test -d "$THEOS/vendor/include"
           test -d "$THEOS/vendor/lib"
 
-          echo "vendor/include: OK"
-          echo "vendor/lib: OK"
+          echo "Theos OK"
 
 
       # ==========================================================
-      # CHECK ROOT HIDE PACKAGE SCHEME
+      # CHECK ROOT HIDE
       # ==========================================================
       - name: Check RootHide package scheme
         shell: bash
@@ -119,20 +104,11 @@ jobs:
           export THEOS="$HOME/theos"
 
           if [ -d "$THEOS/vendor/mod/roothide" ]; then
-            echo "RootHide module: OK"
-
+            echo "RootHide module OK"
           elif [ -d "$THEOS/mod/roothide" ]; then
-            echo "RootHide module: OK"
-
+            echo "RootHide module OK"
           else
-            echo "ERROR: RootHide package scheme missing"
-
-            find "$THEOS" \
-              -maxdepth 5 \
-              -type d \
-              -name "roothide" \
-              -print
-
+            echo "RootHide module missing"
             exit 1
           fi
 
@@ -158,67 +134,19 @@ jobs:
               https://github.com/theos/sdks.git \
               "$RUNNER_TEMP/theos-sdks"
 
-            SDK="$RUNNER_TEMP/theos-sdks/iPhoneOS16.5.sdk"
+            test -d \
+              "$RUNNER_TEMP/theos-sdks/iPhoneOS16.5.sdk"
 
-            if [ ! -d "$SDK" ]; then
-              echo "ERROR: iPhoneOS16.5.sdk not found"
-
-              find "$RUNNER_TEMP/theos-sdks" \
-                -maxdepth 2 \
-                -type d \
-                -name "iPhoneOS*.sdk" \
-                -print
-
-              exit 1
-            fi
-
-            cp -R "$SDK" "$THEOS/sdks/"
+            cp -R \
+              "$RUNNER_TEMP/theos-sdks/iPhoneOS16.5.sdk" \
+              "$THEOS/sdks/"
           fi
 
-          echo
-          echo "=== SDK ==="
-
-          ls -ld \
-            "$THEOS/sdks/iPhoneOS16.5.sdk"
+          ls -ld "$THEOS/sdks/iPhoneOS16.5.sdk"
 
 
       # ==========================================================
-      # VERIFY TOOLCHAIN
-      # ==========================================================
-      - name: Verify build environment
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          export THEOS="$HOME/theos"
-
-          echo
-          echo "=== clang ==="
-
-          xcrun --sdk iphoneos clang --version
-
-          echo
-          echo "=== ldid ==="
-
-          command -v ldid
-          ldid -h || true
-
-          echo
-          echo "=== SDK ==="
-
-          xcrun --sdk iphoneos --show-sdk-path
-
-          echo
-          echo "=== Theos ==="
-
-          test -f "$THEOS/makefiles/common.mk"
-
-          echo
-          echo "Environment OK"
-
-
-      # ==========================================================
-      # BUILD APPDATA DPI
+      # BUILD MAIN TWEAK
       # ==========================================================
       - name: Build AppData DPI
         shell: bash
@@ -238,9 +166,17 @@ jobs:
             TARGET=iphone:clang:16.5:16.0 \
             ARCHS="arm64 arm64e"
 
+          echo
+          echo "=== Main build output ==="
+
+          find .theos \
+            -type f \
+            \( -name "*.dylib" -o -name "*.deb" \) \
+            -print
+
 
       # ==========================================================
-      # BUILD APPDATA DPI PREFERENCES
+      # BUILD PREFERENCES
       # ==========================================================
       - name: Build AppData DPI Preferences
         shell: bash
@@ -260,60 +196,71 @@ jobs:
             TARGET=iphone:clang:16.5:16.0 \
             ARCHS="arm64 arm64e"
 
+          echo
+          echo "=== Preferences build output ==="
+
+          find .theos \
+            -type f \
+            \( -name "AppDataDPIPrefs" -o -name "*.bundle" \) \
+            -print
+
 
       # ==========================================================
-      # VERIFY DYLIB
+      # VERIFY MAIN DYLIB
       # ==========================================================
-      - name: Verify compiled dylib
+      - name: Verify AppData DPI binary
         shell: bash
         run: |
           set -euo pipefail
 
-          DYLIB="$(
-            find DPIAppData \
-              -type f \
-              -name "*.dylib" \
-              -not -path "*/Prefs/*" \
-              -print -quit
-          )"
+          export THEOS="$HOME/theos"
+
+          DYLIB="DPIAppData/.theos/obj/AppDataDPI.dylib"
+
+          if [ ! -f "$DYLIB" ]; then
+            DYLIB="$(find DPIAppData/.theos -type f -name "AppDataDPI.dylib" -print -quit)"
+          fi
 
           test -n "$DYLIB"
+          test -f "$DYLIB"
 
           echo
-          echo "=== AppData DPI dylib ==="
+          echo "=== AppDataDPI.dylib ==="
 
+          ls -lh "$DYLIB"
           file "$DYLIB"
           lipo -info "$DYLIB"
 
 
       # ==========================================================
-      # VERIFY PREFERENCES
+      # VERIFY PREFS
       # ==========================================================
-      - name: Verify preferences binary
+      - name: Verify AppData DPI Preferences
         shell: bash
         run: |
           set -euo pipefail
 
-          PREF="$(
-            find DPIAppData/Prefs \
-              -type f \
-              -name "AppDataDPIPrefs" \
-              -print -quit
-          )"
+          PREF="DPIAppData/Prefs/.theos/obj/AppDataDPIPrefs"
+
+          if [ ! -f "$PREF" ]; then
+            PREF="$(find DPIAppData/Prefs/.theos -type f -name "AppDataDPIPrefs" -print -quit)"
+          fi
 
           test -n "$PREF"
+          test -f "$PREF"
 
           echo
-          echo "=== AppData Preferences ==="
+          echo "=== AppDataDPIPrefs ==="
 
+          ls -lh "$PREF"
           file "$PREF"
           lipo -info "$PREF"
 
 
       # ==========================================================
-      # CREATE FINAL PACKAGE LAYOUT
+      # CREATE PACKAGE TREE
       # ==========================================================
-      - name: Prepare final DEB layout
+      - name: Stage replacement package
         shell: bash
         run: |
           set -euo pipefail
@@ -326,70 +273,84 @@ jobs:
             out/pkg/Library/PreferenceBundles/AppDataPrefs.bundle
 
 
-          # ------------------------------------------------------
-          # FIND DYLIB
-          # ------------------------------------------------------
+      # ==========================================================
+      # COPY MAIN DYLIB
+      # ==========================================================
+      - name: Copy AppData DPI
+        shell: bash
+        run: |
+          set -euo pipefail
 
-          DYLIB="$(
-            find DPIAppData \
-              -type f \
-              -name "*.dylib" \
-              -not -path "*/Prefs/*" \
-              -print -quit
-          )"
+          DYLIB="DPIAppData/.theos/obj/AppDataDPI.dylib"
 
-          test -n "$DYLIB"
+          if [ ! -f "$DYLIB" ]; then
+            DYLIB="$(find DPIAppData/.theos -type f -name "AppDataDPI.dylib" -print -quit)"
+          fi
 
+          test -f "$DYLIB"
 
-          # ------------------------------------------------------
-          # FIND PREFS BINARY
-          # ------------------------------------------------------
-
-          PREF="$(
-            find DPIAppData/Prefs \
-              -type f \
-              -name "AppDataDPIPrefs" \
-              -print -quit
-          )"
-
-          test -n "$PREF"
-
-
-          # ------------------------------------------------------
-          # COPY DYLIB
-          # ------------------------------------------------------
-
-          cp "$DYLIB" \
+          cp \
+            "$DYLIB" \
             out/pkg/Library/MobileSubstrate/DynamicLibraries/AppData.dylib
 
-
-          # ------------------------------------------------------
-          # COPY TWEAK PLIST
-          # ------------------------------------------------------
-
-          cp DPIAppData/AppDataDPI.plist \
+          cp \
+            DPIAppData/AppDataDPI.plist \
             out/pkg/Library/MobileSubstrate/DynamicLibraries/AppData.plist
 
 
-          # ------------------------------------------------------
-          # COPY PREFS BINARY
-          # ------------------------------------------------------
+      # ==========================================================
+      # COPY PREFS
+      # ==========================================================
+      - name: Copy AppData Preferences
+        shell: bash
+        run: |
+          set -euo pipefail
 
-          cp "$PREF" \
+          PREF="DPIAppData/Prefs/.theos/obj/AppDataDPIPrefs"
+
+          if [ ! -f "$PREF" ]; then
+            PREF="$(find DPIAppData/Prefs/.theos -type f -name "AppDataDPIPrefs" -print -quit)"
+          fi
+
+          test -f "$PREF"
+
+          cp \
+            "$PREF" \
             out/pkg/Library/PreferenceBundles/AppDataPrefs.bundle/AppDataPrefs
 
-
-          # ------------------------------------------------------
-          # COPY PREFS INFO
-          # ------------------------------------------------------
-
-          cp DPIAppData/Prefs/Info.plist \
+          cp \
+            DPIAppData/Prefs/Info.plist \
             out/pkg/Library/PreferenceBundles/AppDataPrefs.bundle/Info.plist
 
 
-          # ------------------------------------------------------
-          # CONTROL
-          # ------------------------------------------------------
+      # ==========================================================
+      # VERIFY STAGED FILES
+      # ==========================================================
+      - name: Verify staged package
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo
+          echo "=== STAGED FILES ==="
+
+          find out/pkg \
+            -type f \
+            -exec ls -lh {} \;
+
+          echo
+          echo "=== SIZE ==="
+
+          du -ah out/pkg
+
+
+      # ==========================================================
+      # CONTROL
+      # ==========================================================
+      - name: Create control file
+        shell: bash
+        run: |
+          set -euo pipefail
 
           cat > out/pkg/DEBIAN/control <<'EOF'
           Package: com.trantu2641.appdata-dpi-replacement
@@ -402,134 +363,147 @@ jobs:
           Priority: optional
           EOF
 
-
-          # ------------------------------------------------------
-          # VERIFY PACKAGE CONTENT
-          # ------------------------------------------------------
-
-          echo
-          echo "=== Package files ==="
-
-          find out/pkg \
-            -type f \
-            -print \
-            | sort
+          cat out/pkg/DEBIAN/control
 
 
       # ==========================================================
-      # BUILD DEB
-      #
-      # macOS runner không có dpkg-deb.
-      # Dùng Theos package tool để đóng DEB thay vì gọi dpkg-deb.
+      # CREATE CONTROL TAR
       # ==========================================================
-      - name: Build final DEB
+      - name: Create control archive
         shell: bash
         run: |
           set -euo pipefail
 
-          export THEOS="$HOME/theos"
+          cd out/pkg/DEBIAN
 
-          rm -f out/*.deb
+          tar \
+            --format=ustar \
+            -czf \
+            ../../control.tar.gz \
+            control
+
+          cd ../..
+
+          xz -f control.tar.gz
+
+          ls -lh control.tar.xz
+
+
+      # ==========================================================
+      # CREATE DATA TAR
+      # ==========================================================
+      - name: Create data archive
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          cd out/pkg
+
+          tar \
+            --format=ustar \
+            --exclude="./DEBIAN" \
+            -czf \
+            ../data.tar.gz \
+            Library
+
+          cd ..
+
+          xz -f data.tar.gz
 
           echo
-          echo "=== Searching DEB packaging tools ==="
+          echo "=== data.tar.xz ==="
 
-          if command -v dpkg-deb >/dev/null 2>&1; then
-            echo "Using dpkg-deb"
-
-            dpkg-deb \
-              --build \
-              --root-owner-group \
-              out/pkg \
-              out/AppData-DPI-Replacement.deb
-
-          else
-            echo "dpkg-deb is not available on macOS."
-            echo "Trying Theos packaging tools..."
-
-            PACKAGER=""
-
-            for candidate in \
-              "$THEOS/bin/dpkg-deb" \
-              "$THEOS/bin/fakeroot" \
-              "$THEOS/vendor/bin/dpkg-deb" \
-              "$THEOS/vendor/bin/dpkg"; do
-
-              if [ -x "$candidate" ]; then
-                echo "Found: $candidate"
-                PACKAGER="$candidate"
-                break
-              fi
-            done
-
-            if [ -n "$PACKAGER" ] && [[ "$PACKAGER" == *"dpkg-deb" ]]; then
-
-              "$PACKAGER" \
-                --build \
-                --root-owner-group \
-                out/pkg \
-                out/AppData-DPI-Replacement.deb
-
-            else
-              echo
-              echo "ERROR: No dpkg-deb executable is available."
-              echo
-              echo "The final package must be created with a Debian"
-              echo "package builder. Installing the Homebrew dpkg"
-              echo "formula is the fallback."
-              echo
-
-              brew install dpkg
-
-              command -v dpkg-deb
-
-              dpkg-deb \
-                --build \
-                --root-owner-group \
-                out/pkg \
-                out/AppData-DPI-Replacement.deb
-            fi
-          fi
+          ls -lh data.tar.xz
 
 
-          # ------------------------------------------------------
-          # VERIFY DEB
-          # ------------------------------------------------------
+      # ==========================================================
+      # CREATE DEBIAN-BINARY
+      # ==========================================================
+      - name: Create debian-binary
+        shell: bash
+        run: |
+          set -euo pipefail
 
-          test -f out/AppData-DPI-Replacement.deb
+          printf '2.0\n' > out/debian-binary
+
+
+      # ==========================================================
+      # BUILD DEB USING AR
+      # ==========================================================
+      - name: Create DEB
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          cd out
+
+          rm -f AppData-DPI-Replacement.deb
+
+          ar \
+            rcs \
+            AppData-DPI-Replacement.deb \
+            debian-binary \
+            control.tar.xz \
+            data.tar.xz
+
+          cd ..
 
           echo
           echo "========================================"
-          echo "       BUILD SUCCESS"
+          echo "        APPDATA DPI DEB"
           echo "========================================"
 
           ls -lh \
+            out/AppData-DPI-Replacement.deb
+
+          echo
+          echo "=== DEB CONTENTS ==="
+
+          ar t \
             out/AppData-DPI-Replacement.deb
 
 
       # ==========================================================
       # VERIFY DEB
       # ==========================================================
-      - name: Verify final DEB
+      - name: Verify DEB contents
         shell: bash
         run: |
           set -euo pipefail
 
-          DEB="out/AppData-DPI-Replacement.deb"
+          rm -rf verify
 
-          test -f "$DEB"
+          mkdir verify
+
+          cd verify
+
+          ar x ../out/AppData-DPI-Replacement.deb
+
+          mkdir control
+          mkdir data
+
+          tar -xJf control.tar.xz \
+            -C control
+
+          tar -xJf data.tar.xz \
+            -C data
 
           echo
-          echo "=== Final DEB ==="
+          echo "=== CONTROL ==="
 
-          ls -lh "$DEB"
-
-          file "$DEB"
+          cat control/control
 
           echo
-          echo "=== DEB magic ==="
+          echo "=== DATA ==="
 
-          xxd -l 16 "$DEB"
+          find data \
+            -type f \
+            -exec ls -lh {} \;
+
+          echo
+          echo "=== TOTAL SIZE ==="
+
+          du -ah data
 
 
       # ==========================================================
@@ -544,7 +518,7 @@ jobs:
 
 
       # ==========================================================
-      # UPLOAD RAW REPLACEMENT FILES
+      # UPLOAD RAW FILES
       # ==========================================================
       - name: Upload replacement files
         uses: actions/upload-artifact@v4
@@ -553,6 +527,6 @@ jobs:
           path: |
             out/pkg/Library/MobileSubstrate/DynamicLibraries/AppData.dylib
             out/pkg/Library/MobileSubstrate/DynamicLibraries/AppData.plist
-            out/pkg/Library/PreferenceBundles/AppDataPrefs.bundle/AppDataPrefs
+            out/pkg/Library/PreferenceBundles/AppDataPrefs.bundle/AppDataDPIPrefs
             out/pkg/Library/PreferenceBundles/AppDataPrefs.bundle/Info.plist
           if-no-files-found: error
