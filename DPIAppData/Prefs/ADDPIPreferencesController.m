@@ -208,17 +208,10 @@ static NSString * const kDPIPlist =
                                      style:UIAlertActionStyleCancel
                                    handler:nil]];
 
-        __weak typeof(self) weakSelf = self;
-
         [a addAction:
             [UIAlertAction actionWithTitle:@"Lưu"
                                      style:UIAlertActionStyleDefault
                                    handler:^(__unused UIAlertAction *x) {
-            __strong typeof(weakSelf) self = weakSelf;
-            if (!self) {
-                return;
-            }
-
             NSInteger dpi =
                 a.textFields.firstObject.text.integerValue;
 
@@ -285,17 +278,10 @@ static NSString * const kDPIPlist =
                                  style:UIAlertActionStyleCancel
                                handler:nil]];
 
-    __weak typeof(self) weakSelf = self;
-
     [a addAction:
         [UIAlertAction actionWithTitle:@"Thêm"
                                  style:UIAlertActionStyleDefault
                                handler:^(__unused UIAlertAction *x) {
-        __strong typeof(weakSelf) self = weakSelf;
-        if (!self) {
-            return;
-        }
-
         NSString *bundleID =
             [a.textFields.firstObject.text
                 stringByTrimmingCharactersInSet:
