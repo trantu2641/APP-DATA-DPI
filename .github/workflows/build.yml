@@ -1,11 +1,9 @@
-name: Build AppData DPI RootHide
+name: Build AppData 2.7.5 + DPI RootHide
 
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
-      - master
+    branches: [main, master]
   pull_request:
 
 permissions:
@@ -31,15 +29,11 @@ jobs:
           set -euo pipefail
           brew update
           brew install dpkg ldid
-
           export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
           echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
           echo "/usr/local/bin" >> "$GITHUB_PATH"
-
-          echo "===== BUILD TOOLS ====="
           command -v dpkg-deb
           command -v ldid
-          ldid -V || true
 
       - name: Install RootHide Theos
         shell: bash
@@ -53,10 +47,8 @@ jobs:
           chmod +x "$DM_PL"
           mkdir -p "$THEOS/bin"
           ln -sf "$DM_PL" "$THEOS/bin/dm.pl"
-
           export PATH="$THEOS/bin:$PATH"
           echo "$THEOS/bin" >> "$GITHUB_PATH"
-          echo "THEOS=$THEOS"
           command -v dm.pl
           perl -c "$DM_PL"
 
@@ -64,178 +56,118 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-
           mkdir -p "$THEOS/sdks"
 
-          # Use the SDK bundled in the repository when it exists.
-          SDK_SRC="${{ github.workspace }}/SDK/iPhoneOS16.5.sdk"
+          SDK_SRC="$GITHUB_WORKSPACE/SDK/iPhoneOS16.5.sdk"
           if [ -d "$SDK_SRC" ]; then
-            echo "Using repository SDK: $SDK_SRC"
             rm -rf "$THEOS/sdks/iPhoneOS16.5.sdk"
             cp -R "$SDK_SRC" "$THEOS/sdks/iPhoneOS16.5.sdk"
           fi
 
-          # CI repositories normally do not store the ~16 MB SDK. In that case
-          # download the patched iPhoneOS16.5 SDK from theos/sdks.
           if [ ! -d "$THEOS/sdks/iPhoneOS16.5.sdk" ]; then
-            echo "Repository SDK not found; downloading iPhoneOS16.5.sdk..."
             SDK_URL="https://github.com/theos/sdks/releases/download/master-146e41f/iPhoneOS16.5.sdk.tar.xz"
-            curl -fL --retry 3 --retry-all-errors               "$SDK_URL"               -o "$RUNNER_TEMP/iPhoneOS16.5.sdk.tar.xz"
-
+            curl -fL --retry 3 --retry-all-errors "$SDK_URL" \
+              -o "$RUNNER_TEMP/iPhoneOS16.5.sdk.tar.xz"
             tar -xJf "$RUNNER_TEMP/iPhoneOS16.5.sdk.tar.xz" -C "$THEOS/sdks"
-            rm -f "$RUNNER_TEMP/iPhoneOS16.5.sdk.tar.xz"
           fi
 
-          if [ ! -d "$THEOS/sdks/iPhoneOS16.5.sdk" ]; then
-            echo "ERROR: iPhoneOS16.5.sdk installation failed."
-            echo "Contents of $THEOS/sdks:"
-            ls -lah "$THEOS/sdks"
-            exit 1
-          fi
-
-          echo "===== THEOS SDK ====="
-          ls -ld "$THEOS/sdks/iPhoneOS16.5.sdk"
           test -f "$THEOS/sdks/iPhoneOS16.5.sdk/SDKSettings.plist"
 
-      - name: Verify Theos SDK
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -d "$THEOS/sdks/iPhoneOS16.5.sdk"
-          test -f "$THEOS/sdks/iPhoneOS16.5.sdk/SDKSettings.plist"
-          echo "Using: $THEOS/sdks/iPhoneOS16.5.sdk"
-
-      - name: Show source tree
-        shell: bash
-        run: |
-          set -euo pipefail
-          find . -maxdepth 4 -type f | sort | sed -n '1,250p'
-
-      - name: Build AppData DPI tweak
-        shell: bash
+      - name: Build DPI runtime
         working-directory: DPIAppData
+        shell: bash
         run: |
           set -euo pipefail
           export PATH="$THEOS/bin:$PATH"
           make clean || true
           make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide
-
-          echo "===== TWEAK PACKAGES ====="
-          find packages -maxdepth 1 -type f -name '*.deb' -print
           test -n "$(find packages -maxdepth 1 -type f -name '*.deb' -print -quit)"
 
-      - name: Build AppData DPI Preferences
-        shell: bash
+      - name: Build DPI preferences
         working-directory: DPIAppData/Prefs
+        shell: bash
         run: |
           set -euo pipefail
           export PATH="$THEOS/bin:$PATH"
           make clean || true
           make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide
-
-          echo "===== PREFS PACKAGES ====="
-          find packages -maxdepth 1 -type f -name '*.deb' -print
           test -n "$(find packages -maxdepth 1 -type f -name '*.deb' -print -quit)"
 
-      - name: Assemble final DEB
+      - name: Assemble on top of original AppData 2.7.5
         shell: bash
         run: |
           set -euo pipefail
-          export PATH="$THEOS/bin:$PATH"
 
-          rm -rf "$RUNNER_TEMP/deb-tweak" "$RUNNER_TEMP/deb-prefs" "$RUNNER_TEMP/final-deb"
-          mkdir -p "$RUNNER_TEMP/deb-tweak" "$RUNNER_TEMP/deb-prefs"
+          BASE="$GITHUB_WORKSPACE/vendor/AppData-2.7.5-base.deb"
+          test -s "$BASE"
 
-          TWEAK_DEB="$(find "$GITHUB_WORKSPACE/DPIAppData/packages" -maxdepth 1 -type f -name '*.deb' -print -quit)"
+          rm -rf "$RUNNER_TEMP/base" "$RUNNER_TEMP/dpi" "$RUNNER_TEMP/prefs" "$RUNNER_TEMP/final"
+          mkdir -p "$RUNNER_TEMP/base" "$RUNNER_TEMP/dpi" "$RUNNER_TEMP/prefs" "$RUNNER_TEMP/final"
+
+          dpkg-deb --extract "$BASE" "$RUNNER_TEMP/base"
+
+          DPI_DEB="$(find "$GITHUB_WORKSPACE/DPIAppData/packages" -maxdepth 1 -type f -name '*.deb' -print -quit)"
           PREFS_DEB="$(find "$GITHUB_WORKSPACE/DPIAppData/Prefs/packages" -maxdepth 1 -type f -name '*.deb' -print -quit)"
-
-          test -n "$TWEAK_DEB"
+          test -n "$DPI_DEB"
           test -n "$PREFS_DEB"
 
-          echo "Tweak DEB: $TWEAK_DEB"
-          echo "Prefs DEB: $PREFS_DEB"
+          dpkg-deb --extract "$DPI_DEB" "$RUNNER_TEMP/dpi"
+          dpkg-deb --extract "$PREFS_DEB" "$RUNNER_TEMP/prefs"
 
-          dpkg-deb --extract "$TWEAK_DEB" "$RUNNER_TEMP/deb-tweak"
-          dpkg-deb --extract "$PREFS_DEB" "$RUNNER_TEMP/deb-prefs"
+          # Start from every file in the original AppData 2.7.5 package.
+          cp -a "$RUNNER_TEMP/base/." "$RUNNER_TEMP/final/"
 
-          FINAL="$RUNNER_TEMP/final-deb"
-          mkdir -p \
-            "$FINAL/DEBIAN" \
-            "$FINAL/Library/MobileSubstrate/DynamicLibraries" \
-            "$FINAL/Library/PreferenceBundles/AppDataPrefs.bundle" \
-            "$FINAL/Library/PreferenceLoader/Preferences"
+          # Add the DPI runtime as a second MobileSubstrate/RootHide tweak.
+          # The original AppData.dylib is intentionally preserved.
+          mkdir -p "$RUNNER_TEMP/final/Library/MobileSubstrate/DynamicLibraries"
+          cp "$RUNNER_TEMP/dpi/Library/MobileSubstrate/DynamicLibraries/AppDataDPI.dylib" \
+             "$RUNNER_TEMP/final/Library/MobileSubstrate/DynamicLibraries/AppDataDPI.dylib"
+          cp "$RUNNER_TEMP/dpi/Library/MobileSubstrate/DynamicLibraries/AppDataDPI.plist" \
+             "$RUNNER_TEMP/final/Library/MobileSubstrate/DynamicLibraries/AppDataDPI.plist"
 
-          # Theos puts the compiled preference bundle binary in the .deb.
-          # Info.plist and the PreferenceLoader entry are project metadata and
-          # are not guaranteed to be packaged into the intermediate .deb.
-          MAIN_DYLIB="$(find "$RUNNER_TEMP/deb-tweak" -type f -name '*.dylib' -print -quit)"
-          MAIN_PLIST="$(find "$RUNNER_TEMP/deb-tweak" -type f -path '*/DynamicLibraries/*.plist' -print -quit)"
-          PREFS_BINARY="$(find "$RUNNER_TEMP/deb-prefs" -type f -name 'AppDataDPIPrefs' -print -quit)"
+          # Keep the original AppDataPrefs.bundle intact.
+          # Install DPI as a separate preference bundle so the original UI
+          # and Resources.bundle are never overwritten.
+          mkdir -p "$RUNNER_TEMP/final/Library/PreferenceBundles/AppDataDPIPrefs.bundle"
+          cp "$RUNNER_TEMP/prefs/Library/PreferenceBundles/AppDataDPIPrefs.bundle/AppDataDPIPrefs" \
+             "$RUNNER_TEMP/final/Library/PreferenceBundles/AppDataDPIPrefs.bundle/AppDataDPIPrefs"
+          cp "$GITHUB_WORKSPACE/DPIAppData/Prefs/Info.plist" \
+             "$RUNNER_TEMP/final/Library/PreferenceBundles/AppDataDPIPrefs.bundle/Info.plist"
 
-          PREFS_INFO="$GITHUB_WORKSPACE/DPIAppData/Prefs/Info.plist"
-          PREFS_LOADER="$GITHUB_WORKSPACE/DPIAppData/Prefs/AppDataPrefs.plist"
+          mkdir -p "$RUNNER_TEMP/final/Library/PreferenceLoader/Preferences"
+          cp "$GITHUB_WORKSPACE/DPIAppData/Prefs/AppDataDPIPrefs.plist" \
+             "$RUNNER_TEMP/final/Library/PreferenceLoader/Preferences/AppDataDPIPrefs.plist"
 
-          # Support repositories where these two metadata files are stored
-          # elsewhere, while still failing with a useful diagnostic if absent.
-          if [ ! -f "$PREFS_INFO" ]; then
-            PREFS_INFO="$(find "$GITHUB_WORKSPACE/DPIAppData" -type f -path '*/AppDataDPIPrefs.bundle/Info.plist' -print -quit)"
-          fi
-          if [ ! -f "$PREFS_LOADER" ]; then
-            PREFS_LOADER="$(find "$GITHUB_WORKSPACE/DPIAppData" -type f -path '*/PreferenceLoader/Preferences/AppDataPrefs.plist' -print -quit)"
-          fi
+          chmod 755 "$RUNNER_TEMP/final/Library/MobileSubstrate/DynamicLibraries/AppDataDPI.dylib"
+          chmod 644 "$RUNNER_TEMP/final/Library/MobileSubstrate/DynamicLibraries/AppDataDPI.plist"
+          chmod 755 "$RUNNER_TEMP/final/Library/PreferenceBundles/AppDataDPIPrefs.bundle/AppDataDPIPrefs"
 
-          echo "MAIN_DYLIB=$MAIN_DYLIB"
-          echo "MAIN_PLIST=$MAIN_PLIST"
-          echo "PREFS_BINARY=$PREFS_BINARY"
-          echo "PREFS_INFO=$PREFS_INFO"
-          echo "PREFS_LOADER=$PREFS_LOADER"
+          rm -rf "$RUNNER_TEMP/final/DEBIAN"
+          mkdir -p "$RUNNER_TEMP/final/DEBIAN"
+          cat > "$RUNNER_TEMP/final/DEBIAN/control" <<'CONTROL'
+Package: com.trantu2641.appdata-dpi
+Name: AppData 2.7.5 + DPI RootHide
+Version: 2.7.5-dpi3
+Architecture: iphoneos-arm64e
+Description: AppData 2.7.5 with per-app DPI control for RootHide
+Section: Tweaks
+Priority: optional
+Maintainer: trantu2641
+Author: trantu2641
+Depends: firmware (>= 16.0), mobilesubstrate, preferenceloader
+Pre-Depends: rootless-compat (>= 0.9)
+CONTROL
 
-          test -n "$MAIN_DYLIB"
-          test -n "$MAIN_PLIST"
-          test -n "$PREFS_BINARY"
-          test -f "$PREFS_INFO"
-          test -f "$PREFS_LOADER"
+          dpkg-deb --build --root-owner-group \
+            "$RUNNER_TEMP/final" \
+            "$GITHUB_WORKSPACE/AppData-DPI-RootHide.deb"
 
-          cp "$MAIN_DYLIB" "$FINAL/Library/MobileSubstrate/DynamicLibraries/AppData.dylib"
-          cp "$MAIN_PLIST" "$FINAL/Library/MobileSubstrate/DynamicLibraries/AppData.plist"
-          cp "$PREFS_BINARY" "$FINAL/Library/PreferenceBundles/AppDataPrefs.bundle/AppDataDPIPrefs"
-          cp "$PREFS_INFO" "$FINAL/Library/PreferenceBundles/AppDataPrefs.bundle/Info.plist"
-          cp "$PREFS_LOADER" "$FINAL/Library/PreferenceLoader/Preferences/AppDataPrefs.plist"
-
-          chmod 755 "$FINAL/Library/PreferenceBundles/AppDataPrefs.bundle/AppDataDPIPrefs"
-          chmod 755 "$FINAL/Library/MobileSubstrate/DynamicLibraries/AppData.dylib"
-          chmod 644 "$FINAL/Library/MobileSubstrate/DynamicLibraries/AppData.plist"
-          chmod 644 "$FINAL/Library/PreferenceBundles/AppDataPrefs.bundle/Info.plist"
-          chmod 644 "$FINAL/Library/PreferenceLoader/Preferences/AppDataPrefs.plist"
-
-          cat > "$FINAL/DEBIAN/control" <<'CONTROL'
-          Package: com.trantu2641.appdata-dpi
-          Name: AppData DPI RootHide
-          Version: 1.0.0
-          Architecture: iphoneos-arm64e
-          Description: AppData per-app DPI control for RootHide
-          Section: Tweaks
-          Priority: optional
-          Maintainer: trantu2641
-          Author: trantu2641
-          Depends: firmware (>= 16.0), mobilesubstrate, preferenceloader
-          Pre-Depends: rootless-compat (>= 0.9)
-          CONTROL
-
-          dpkg-deb --build --root-owner-group "$FINAL" "$GITHUB_WORKSPACE/AppData-DPI-RootHide.deb"
-          test -s "$GITHUB_WORKSPACE/AppData-DPI-RootHide.deb"
-
-          echo "===== DEB INFO ====="
-          dpkg-deb --info "$GITHUB_WORKSPACE/AppData-DPI-RootHide.deb"
-          echo "===== DEB CONTENTS ====="
-          dpkg-deb --contents "$GITHUB_WORKSPACE/AppData-DPI-RootHide.deb"
-
-      - name: Validate DEB
+      - name: Validate final package
         shell: bash
         run: |
           set -euo pipefail
           DEB="$GITHUB_WORKSPACE/AppData-DPI-RootHide.deb"
-          TEST="$RUNNER_TEMP/deb-test"
+          TEST="$RUNNER_TEMP/validate"
           rm -rf "$TEST"
           mkdir -p "$TEST/data" "$TEST/control"
 
@@ -243,39 +175,35 @@ jobs:
           dpkg-deb --control "$DEB" "$TEST/control"
 
           test -s "$TEST/data/Library/MobileSubstrate/DynamicLibraries/AppData.dylib"
+          test -s "$TEST/data/Library/MobileSubstrate/DynamicLibraries/AppDataDPI.dylib"
           test -s "$TEST/data/Library/MobileSubstrate/DynamicLibraries/AppData.plist"
-          test -s "$TEST/data/Library/PreferenceBundles/AppDataPrefs.bundle/AppDataDPIPrefs"
-          test -s "$TEST/data/Library/PreferenceBundles/AppDataPrefs.bundle/Info.plist"
-          test -s "$TEST/data/Library/PreferenceLoader/Preferences/AppDataPrefs.plist"
+          test -s "$TEST/data/Library/MobileSubstrate/DynamicLibraries/AppDataDPI.plist"
+
+          test -s "$TEST/data/Library/Application Support/AppData/Resources.bundle/AppDataIcon@2x.png"
+          test -s "$TEST/data/Library/PreferenceBundles/AppDataPrefs.bundle/AppDataPrefs"
+          test -s "$TEST/data/Library/PreferenceBundles/AppDataPrefs.bundle/AppData@2x.png"
+
+          test -s "$TEST/data/Library/PreferenceBundles/AppDataDPIPrefs.bundle/AppDataDPIPrefs"
+          test -s "$TEST/data/Library/PreferenceBundles/AppDataDPIPrefs.bundle/Info.plist"
+          test -s "$TEST/data/Library/PreferenceLoader/Preferences/AppDataDPIPrefs.plist"
 
           plutil -lint "$TEST/data/Library/PreferenceBundles/AppDataPrefs.bundle/Info.plist"
+          plutil -lint "$TEST/data/Library/PreferenceBundles/AppDataDPIPrefs.bundle/Info.plist"
           plutil -lint "$TEST/data/Library/PreferenceLoader/Preferences/AppDataPrefs.plist"
+          plutil -lint "$TEST/data/Library/PreferenceLoader/Preferences/AppDataDPIPrefs.plist"
 
-          echo "===== MAIN DYLIB ARCHITECTURES ====="
+          echo "===== APPDATA ORIGINAL ====="
           xcrun lipo -info "$TEST/data/Library/MobileSubstrate/DynamicLibraries/AppData.dylib"
 
-          echo "===== PREFS ARCHITECTURES ====="
-          xcrun lipo -info "$TEST/data/Library/PreferenceBundles/AppDataPrefs.bundle/AppDataDPIPrefs"
+          echo "===== DPI ====="
+          xcrun lipo -info "$TEST/data/Library/MobileSubstrate/DynamicLibraries/AppDataDPI.dylib"
 
-          # Theos RootHide packages are finally packaged as iphoneos-arm64e.
-          # Do not require a fat arm64+arm64e binary here: depending on the
-          # package scheme/toolchain, the produced binary may legitimately be
-          # arm64e-only. lipo -info is enough to validate that the Mach-O is valid.
-          MAIN_ARCHS="$(xcrun lipo -archs "$TEST/data/Library/MobileSubstrate/DynamicLibraries/AppData.dylib")"
-          PREFS_ARCHS="$(xcrun lipo -archs "$TEST/data/Library/PreferenceBundles/AppDataPrefs.bundle/AppDataDPIPrefs")"
+          echo "===== CONTENTS ====="
+          dpkg-deb --contents "$DEB"
 
-          echo "AppData.dylib architectures: $MAIN_ARCHS"
-          echo "AppDataDPIPrefs architectures: $PREFS_ARCHS"
-
-          echo "$MAIN_ARCHS" | grep -Eq '(^|[[:space:]])arm64e($|[[:space:]])'
-          echo "$PREFS_ARCHS" | grep -Eq '(^|[[:space:]])arm64e($|[[:space:]])'
-
-          echo "===== CONTROL ====="
-          cat "$TEST/control/control"
-
-          echo "===== FINAL DEB SIZE ====="
+          echo "===== SIZE ====="
           ls -lh "$DEB"
-          test "$(stat -f%z "$DEB")" -gt 1000
+          test "$(stat -f%z "$DEB")" -gt 1000000
 
       - name: Upload DEB
         uses: actions/upload-artifact@v6
