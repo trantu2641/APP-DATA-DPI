@@ -45,33 +45,52 @@ jobs:
           set -euo pipefail
 
           rm -rf "$THEOS"
-          git clone --depth 1 --recurse-submodules             https://github.com/roothide/theos.git "$THEOS"
 
-          # RootHide/Theos uses dm.pl for DEB packaging. Make sure the
-          # packaging tool is present and reachable from PATH.
-          export PATH="$THEOS/bin:$THEOS/vendor/dm.pl:$PATH"
+          git clone --depth 1 --recurse-submodules \
+            https://github.com/roothide/theos.git "$THEOS"
 
-          if ! command -v dm.pl >/dev/null 2>&1; then
-            DM_PL="$(find "$THEOS" -type f -name 'dm.pl' -perm -111 -print -quit || true)"
-            if [ -n "$DM_PL" ]; then
-              mkdir -p "$THEOS/bin"
-              ln -sf "$DM_PL" "$THEOS/bin/dm.pl"
-            fi
+          # RootHide Theos ships dm.pl under vendor/dm.pl/dm.pl.
+          # Do not require the file to already have executable bits.
+          DM_PL="$THEOS/vendor/dm.pl/dm.pl"
+
+          if [ ! -f "$DM_PL" ]; then
+            echo "ERROR: dm.pl not found at:"
+            echo "$DM_PL"
+            echo ""
+            echo "Searching for dm.pl:"
+            find "$THEOS/vendor" -maxdepth 5 -type f -name 'dm.pl' -print || true
+            exit 1
           fi
 
-          echo "dm.pl:"
-          command -v dm.pl
-          dm.pl --help >/dev/null 2>&1 || true
+          chmod +x "$DM_PL"
 
-          echo "RootHide Theos:"
+          mkdir -p "$THEOS/bin"
+          ln -sf "$DM_PL" "$THEOS/bin/dm.pl"
+
+          # Persist the path for every later GitHub Actions step.
+          echo "$THEOS/bin" >> "$GITHUB_PATH"
+          export PATH="$THEOS/bin:$PATH"
+
+          echo "========================================"
+          echo "RootHide Theos"
+          echo "========================================"
           git -C "$THEOS" rev-parse --short HEAD
+
+          echo ""
+          echo "dm.pl:"
+          ls -l "$DM_PL"
+          command -v dm.pl
+
+          echo ""
+          echo "RootHide module:"
+          find "$THEOS/vendor/mod/roothide" -maxdepth 2 -type f -print
 
           test -f "$THEOS/makefiles/common.mk"
           test -d "$THEOS/vendor/mod/roothide"
           test -f "$THEOS/vendor/mod/roothide/package.mk"
 
-          echo "RootHide module files:"
-          find "$THEOS/vendor/mod/roothide" -maxdepth 2 -type f -print
+          echo ""
+          echo "RootHide Theos and dm.pl are ready."
 
       - name: Install iPhoneOS SDK
         shell: bash
@@ -98,7 +117,7 @@ jobs:
           xcrun --sdk iphoneos --show-sdk-path
           du -sh "$SDK"
 
-      - name: Verify RootHide Theos and packaging tool
+      - name: Verify RootHide Theos and dm.pl
         shell: bash
         run: |
           set -euo pipefail
@@ -108,44 +127,30 @@ jobs:
           echo "========================================"
 
           ROOTHIDE_DIR="$THEOS/vendor/mod/roothide"
+          DM_PL="$THEOS/vendor/dm.pl/dm.pl"
 
-          if [ ! -d "$ROOTHIDE_DIR" ]; then
-            echo "ERROR: RootHide module directory not found:"
-            echo "$ROOTHIDE_DIR"
-            exit 1
-          fi
+          test -d "$ROOTHIDE_DIR"
+          test -f "$ROOTHIDE_DIR/package.mk"
+          test -f "$DM_PL"
 
-          if [ ! -f "$ROOTHIDE_DIR/package.mk" ]; then
-            echo "ERROR: RootHide package.mk not found."
-            find "$ROOTHIDE_DIR" -maxdepth 2 -type f -print
-            exit 1
-          fi
+          chmod +x "$DM_PL"
+
+          mkdir -p "$THEOS/bin"
+          ln -sf "$DM_PL" "$THEOS/bin/dm.pl"
+          echo "$THEOS/bin" >> "$GITHUB_PATH"
+          export PATH="$THEOS/bin:$PATH"
 
           echo "RootHide module:"
           find "$ROOTHIDE_DIR" -maxdepth 2 -type f -print
 
           echo ""
-          echo "Theos package scheme lookup:"
-          find "$THEOS/vendor/mod" -maxdepth 2 -type d -name roothide -print
+          echo "dm.pl:"
+          ls -l "$DM_PL"
+          command -v dm.pl
 
           echo ""
           echo "RootHide Theos remote:"
           git -C "$THEOS" remote -v
-
-          echo ""
-          echo ""
-          echo "dm.pl locations:"
-          find "$THEOS" -type f -name 'dm.pl' -print
-
-          if ! command -v dm.pl >/dev/null 2>&1; then
-            echo "ERROR: dm.pl is not available in PATH."
-            echo "Theos packaging cannot continue."
-            exit 1
-          fi
-
-          echo ""
-          echo "dm.pl resolved to:"
-          command -v dm.pl
 
           echo ""
           echo "RootHide Theos and dm.pl are ready."
@@ -156,10 +161,9 @@ jobs:
         run: |
           set -euo pipefail
 
-          export PATH="$THEOS/bin:$THEOS/vendor/dm.pl:$PATH"
-
+          export PATH="$THEOS/bin:$PATH"
+          chmod +x "$THEOS/vendor/dm.pl/dm.pl"
           command -v dm.pl
-          dm.pl --help >/dev/null 2>&1 || true
 
           rm -rf .theos packages
 
@@ -183,10 +187,9 @@ jobs:
         run: |
           set -euo pipefail
 
-          export PATH="$THEOS/bin:$THEOS/vendor/dm.pl:$PATH"
-
+          export PATH="$THEOS/bin:$PATH"
+          chmod +x "$THEOS/vendor/dm.pl/dm.pl"
           command -v dm.pl
-          dm.pl --help >/dev/null 2>&1 || true
 
           rm -rf .theos packages
 
@@ -362,4 +365,3 @@ jobs:
           path: out/AppData-DPI-RootHide.deb
           if-no-files-found: error
           retention-days: 30
-
