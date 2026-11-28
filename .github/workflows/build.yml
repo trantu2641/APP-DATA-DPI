@@ -1,28 +1,81 @@
+
 name: Build AppData DPI
-on: {workflow_dispatch: {}}
+
+on:
+  workflow_dispatch:
+
 jobs:
   build:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
-      - name: Theos
-        run: git clone --depth 1 https://github.com/theos/theos.git "$HOME/theos" && git clone --depth 1 https://github.com/theos/sdks.git "$HOME/theos/sdks"
-      - name: Build
-        env: {THEOS: /Users/runner/theos}
+
+      - name: Install Theos and iOS SDK
+        shell: bash
         run: |
+          set -euo pipefail
+
+          if [ ! -f "$HOME/theos/makefiles/common.mk" ]; then
+            rm -rf "$HOME/theos"
+            git clone --depth 1 https://github.com/theos/theos.git "$HOME/theos"
+          fi
+
+          mkdir -p "$HOME/theos/sdks"
+
+          if [ ! -d "$HOME/theos/sdks/iPhoneOS16.5.sdk" ]; then
+            git clone --depth 1 https://github.com/theos/sdks.git "$RUNNER_TEMP/theos-sdks"
+            find "$RUNNER_TEMP/theos-sdks" -maxdepth 1 \
+              -type d -name 'iPhoneOS*.sdk' \
+              -exec mv {} "$HOME/theos/sdks/" \;
+          fi
+
+          echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
+          echo "$HOME/theos/bin" >> "$GITHUB_PATH"
+
+          test -f "$HOME/theos/makefiles/common.mk"
+          ls "$HOME/theos/sdks"
+
+      - name: Build tweak
+        shell: bash
+        run: |
+          set -euo pipefail
           cd DPIAppData
+          make clean
           make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide
-          cd Prefs
-          make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide
-      - name: Merge
+
+      - name: Build preferences
+        shell: bash
         run: |
-          set -e
-          rm -rf work out; mkdir -p work/DEBIAN work/payload out
-          dpkg-deb -x DPIAppData/packages/*.deb work/payload
-          dpkg-deb -x DPIAppData/Prefs/packages/*.deb work/payload
-          dpkg-deb -e DPIAppData/packages/*.deb work/DEBIAN
-          sed -i.bak 's/^Package:.*/Package: com.trantu2641.appdata-dpi/' work/DEBIAN/control
-          rm -f work/DEBIAN/control.bak
+          set -euo pipefail
+          cd DPIAppData/Prefs
+          make clean
+          make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide
+
+      - name: Merge packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf work out
+          mkdir -p work/DEBIAN work/payload out
+
+          TWEAK_DEB=$(find DPIAppData/packages -maxdepth 1 -name '*.deb' -print -quit)
+          PREFS_DEB=$(find DPIAppData/Prefs/packages -maxdepth 1 -name '*.deb' -print -quit)
+
+          test -n "$TWEAK_DEB"
+          test -n "$PREFS_DEB"
+
+          dpkg-deb -x "$TWEAK_DEB" work/payload
+          dpkg-deb -x "$PREFS_DEB" work/payload
+          dpkg-deb -e "$TWEAK_DEB" work/DEBIAN
+
+          sed -i '' 's/^Package:.*/Package: com.trantu2641.appdata-dpi/' work/DEBIAN/control
+          sed -i '' 's/^Description:.*/Description: Per-app DPI runtime for AppData/' work/DEBIAN/control
+
           dpkg-deb -b -Zxz work out/AppData-DPI-roothide.deb
+          dpkg-deb -I out/AppData-DPI-roothide.deb
+
       - uses: actions/upload-artifact@v4
-        with: {name: AppData-DPI-roothide, path: out/AppData-DPI-roothide.deb}
+        with:
+          name: AppData-DPI-roothide
+          path: out/AppData-DPI-roothide.deb
+          if-no-files-found: error
