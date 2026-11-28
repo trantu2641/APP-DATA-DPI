@@ -151,22 +151,59 @@ jobs:
             "$PKG/Library/PreferenceBundles/AppDataPrefs.bundle" \
             "$PKG/Library/PreferenceLoader/Preferences"
 
+          echo "========================================"
+          echo "SEARCHING BUILD OUTPUTS"
+          echo "========================================"
+
+          echo "--- AppDataDPI files ---"
+          find "$ROOT/DPIAppData" \
+            -type f \
+            -not -path '*/.theos/*' \
+            -not -path '*/packages/*' \
+            -print
+
+          echo "--- Preference files ---"
+          find "$ROOT/DPIAppData/Prefs" \
+            -type f \
+            -not -path '*/.theos/*' \
+            -not -path '*/packages/*' \
+            -print
+
           find_file() {
             find "$1" \
               -type f \
               -name "$2" \
               -not -path '*/.theos/*' \
+              -not -path '*/packages/*' \
               -print \
               -quit
           }
 
           MAIN_DYLIB="$(find_file "$ROOT/DPIAppData" 'AppDataDPI.dylib')"
           MAIN_PLIST="$(find_file "$ROOT/DPIAppData" 'AppDataDPI.plist')"
-          PREFS_BINARY="$(find_file "$ROOT/DPIAppData/Prefs" 'AppDataDPIPrefs')"
 
+          PREFS_BINARY="$(find_file \
+            "$ROOT/DPIAppData/Prefs" \
+            'AppDataDPIPrefs')"
+
+          echo ""
+          echo "MAIN_DYLIB   = $MAIN_DYLIB"
+          echo "MAIN_PLIST   = $MAIN_PLIST"
+          echo "PREFS_BINARY = $PREFS_BINARY"
+          echo ""
+
+          test -n "$MAIN_DYLIB"
           test -f "$MAIN_DYLIB"
+
+          test -n "$MAIN_PLIST"
           test -f "$MAIN_PLIST"
+
+          test -n "$PREFS_BINARY"
           test -f "$PREFS_BINARY"
+
+          echo "========================================"
+          echo "COPYING FILES"
+          echo "========================================"
 
           install -m 0644 \
             "$MAIN_DYLIB" \
@@ -180,8 +217,9 @@ jobs:
             "$PREFS_BINARY" \
             "$PKG/Library/PreferenceBundles/AppDataPrefs.bundle/AppDataDPIPrefs"
 
-          # PreferenceBundle metadata
-          cat > "$PKG/Library/PreferenceBundles/AppDataPrefs.bundle/Info.plist" <<'PLIST'
+          cat > \
+            "$PKG/Library/PreferenceBundles/AppDataPrefs.bundle/Info.plist" \
+            <<'PLIST'
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
            "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -244,14 +282,25 @@ jobs:
 
           chmod 0755 "$PKG/DEBIAN/postinst"
 
+          echo ""
+          echo "========================================"
+          echo "BUILDING FINAL DEB"
+          echo "========================================"
+
           dpkg-deb \
             --build \
             --root-owner-group \
             "$PKG" \
             "$OUT/AppData-DPI-RootHide.deb"
 
-          echo "DEB created:"
+          echo ""
+          echo "========================================"
+          echo "FINAL DEB CREATED"
+          echo "========================================"
+
           ls -lh "$OUT/AppData-DPI-RootHide.deb"
+
+          dpkg-deb --info "$OUT/AppData-DPI-RootHide.deb"
 
       - name: Validate DEB
         shell: bash
