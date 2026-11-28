@@ -1,3 +1,4 @@
+```yaml
 name: Build AppData DPI RootHide
 
 on:
@@ -29,7 +30,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+
           brew install ldid xz dpkg
+
           xcrun --sdk iphoneos clang --version
           dpkg-deb --version
 
@@ -40,21 +43,41 @@ jobs:
 
           rm -rf "$THEOS"
 
-          git clone --depth 1 --recurse-submodules             https://github.com/roothide/theos.git "$THEOS"
+          git clone \
+            --depth 1 \
+            --recurse-submodules \
+            https://github.com/roothide/theos.git \
+            "$THEOS"
 
           DM_PL="$THEOS/vendor/dm.pl/dm.pl"
+
           test -f "$DM_PL"
 
           chmod +x "$DM_PL"
+
           mkdir -p "$THEOS/bin"
+
           ln -sf "$DM_PL" "$THEOS/bin/dm.pl"
+
+          # GITHUB_PATH chỉ có hiệu lực ở step tiếp theo.
+          # Cần export PATH ngay trong shell hiện tại.
+          export PATH="$THEOS/bin:$PATH"
 
           echo "$THEOS/bin" >> "$GITHUB_PATH"
 
           test -f "$THEOS/makefiles/common.mk"
           test -f "$THEOS/vendor/mod/roothide/package.mk"
 
+          echo "Checking dm.pl..."
+
           command -v dm.pl
+
+          perl "$DM_PL" --help >/dev/null 2>&1 || {
+            echo "::error::Theos dm.pl exists but could not be executed by Perl"
+            exit 1
+          }
+
+          echo "RootHide Theos setup passed."
 
       - name: Install iPhoneOS SDK
         shell: bash
@@ -63,14 +86,25 @@ jobs:
 
           TMP_SDK="$RUNNER_TEMP/theos-sdks"
 
-          git clone --depth 1 --branch master             https://github.com/theos/sdks.git "$TMP_SDK"
+          rm -rf "$TMP_SDK"
+
+          git clone \
+            --depth 1 \
+            --branch master \
+            https://github.com/theos/sdks.git \
+            "$TMP_SDK"
 
           test -d "$TMP_SDK/iPhoneOS${SDK_VERSION}.sdk"
 
           mkdir -p "$THEOS/sdks"
+
           rm -rf "$THEOS/sdks/iPhoneOS${SDK_VERSION}.sdk"
 
-          cp -R             "$TMP_SDK/iPhoneOS${SDK_VERSION}.sdk"             "$THEOS/sdks/iPhoneOS${SDK_VERSION}.sdk"
+          cp -R \
+            "$TMP_SDK/iPhoneOS${SDK_VERSION}.sdk" \
+            "$THEOS/sdks/iPhoneOS${SDK_VERSION}.sdk"
+
+          echo "iPhoneOS${SDK_VERSION}.sdk installed."
 
       - name: Build AppData DPI tweak
         shell: bash
@@ -82,7 +116,12 @@ jobs:
 
           make clean || true
 
-          make package             FINALPACKAGE=1             THEOS_PACKAGE_SCHEME=roothide             TARGET="$TARGET"             ARCHS="arm64 arm64e"             GO_EASY_ON_ME=1
+          make package \
+            FINALPACKAGE=1 \
+            THEOS_PACKAGE_SCHEME=roothide \
+            TARGET="$TARGET" \
+            ARCHS="arm64 arm64e" \
+            GO_EASY_ON_ME=1
 
       - name: Build AppData DPI Preferences
         shell: bash
@@ -94,7 +133,12 @@ jobs:
 
           make clean || true
 
-          make package             FINALPACKAGE=1             THEOS_PACKAGE_SCHEME=roothide             TARGET="$TARGET"             ARCHS="arm64 arm64e"             GO_EASY_ON_ME=1
+          make package \
+            FINALPACKAGE=1 \
+            THEOS_PACKAGE_SCHEME=roothide \
+            TARGET="$TARGET" \
+            ARCHS="arm64 arm64e" \
+            GO_EASY_ON_ME=1
 
       - name: Assemble final DEB
         shell: bash
@@ -106,10 +150,20 @@ jobs:
           PKG="$OUT/pkg"
 
           rm -rf "$OUT"
-          mkdir -p             "$PKG/DEBIAN"             "$PKG/Library/MobileSubstrate/DynamicLibraries"             "$PKG/Library/PreferenceBundles/AppDataPrefs.bundle"             "$PKG/Library/PreferenceLoader/Preferences"
+
+          mkdir -p \
+            "$PKG/DEBIAN" \
+            "$PKG/Library/MobileSubstrate/DynamicLibraries" \
+            "$PKG/Library/PreferenceBundles/AppDataPrefs.bundle" \
+            "$PKG/Library/PreferenceLoader/Preferences"
 
           find_file() {
-            find "$1" -type f -name "$2"               -not -path '*/.theos/*'               -print -quit
+            find "$1" \
+              -type f \
+              -name "$2" \
+              -not -path '*/.theos/*' \
+              -print \
+              -quit
           }
 
           MAIN_DYLIB="$(find_file "$ROOT/DPIAppData" 'AppDataDPI.dylib')"
@@ -120,15 +174,19 @@ jobs:
           test -f "$MAIN_PLIST"
           test -f "$PREFS_BINARY"
 
-          install -m 0644             "$MAIN_DYLIB"             "$PKG/Library/MobileSubstrate/DynamicLibraries/AppData.dylib"
+          install -m 0644 \
+            "$MAIN_DYLIB" \
+            "$PKG/Library/MobileSubstrate/DynamicLibraries/AppData.dylib"
 
-          install -m 0644             "$MAIN_PLIST"             "$PKG/Library/MobileSubstrate/DynamicLibraries/AppData.plist"
+          install -m 0644 \
+            "$MAIN_PLIST" \
+            "$PKG/Library/MobileSubstrate/DynamicLibraries/AppData.plist"
 
-          install -m 0755             "$PREFS_BINARY"             "$PKG/Library/PreferenceBundles/AppDataPrefs.bundle/AppDataDPIPrefs"
+          install -m 0755 \
+            "$PREFS_BINARY" \
+            "$PKG/Library/PreferenceBundles/AppDataPrefs.bundle/AppDataDPIPrefs"
 
-          # IMPORTANT:
-          # Never take an Info.plist from DerivedData/dSYM.
-          # This is the actual PreferenceBundle metadata.
+          # PreferenceBundle metadata
           cat > "$PKG/Library/PreferenceBundles/AppDataPrefs.bundle/Info.plist" <<'PLIST'
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
@@ -137,29 +195,40 @@ jobs:
           <dict>
               <key>CFBundleDevelopmentRegion</key>
               <string>vi</string>
+
               <key>CFBundleExecutable</key>
               <string>AppDataDPIPrefs</string>
+
               <key>CFBundleIdentifier</key>
               <string>com.trantu2641.AppDataDPIPrefs</string>
+
               <key>CFBundleInfoDictionaryVersion</key>
               <string>6.0</string>
+
               <key>CFBundleName</key>
               <string>AppDataPrefs</string>
+
               <key>CFBundlePackageType</key>
               <string>BNDL</string>
+
               <key>CFBundleShortVersionString</key>
               <string>1.0</string>
+
               <key>CFBundleVersion</key>
               <string>1</string>
+
               <key>MinimumOSVersion</key>
               <string>16.0</string>
+
               <key>NSPrincipalClass</key>
               <string>ADDPIPreferencesController</string>
           </dict>
           </plist>
           PLIST
 
-          cp             "$ROOT/DPIAppData/Prefs/AppDataPrefs.plist"             "$PKG/Library/PreferenceLoader/Preferences/AppDataPrefs.plist"
+          cp \
+            "$ROOT/DPIAppData/Prefs/AppDataPrefs.plist" \
+            "$PKG/Library/PreferenceLoader/Preferences/AppDataPrefs.plist"
 
           cat > "$PKG/DEBIAN/control" <<'CONTROL'
           Package: com.trantu2641.appdata-dpi
@@ -181,7 +250,14 @@ jobs:
 
           chmod 0755 "$PKG/DEBIAN/postinst"
 
-          dpkg-deb             --build             --root-owner-group             "$PKG"             "$OUT/AppData-DPI-RootHide.deb"
+          dpkg-deb \
+            --build \
+            --root-owner-group \
+            "$PKG" \
+            "$OUT/AppData-DPI-RootHide.deb"
+
+          echo "DEB created:"
+          ls -lh "$OUT/AppData-DPI-RootHide.deb"
 
       - name: Validate DEB
         shell: bash
@@ -192,37 +268,69 @@ jobs:
           TEST="$RUNNER_TEMP/deb-test"
 
           rm -rf "$TEST"
-          mkdir -p "$TEST/control" "$TEST/data"
+
+          mkdir -p \
+            "$TEST/control" \
+            "$TEST/data"
+
+          echo "===== DEB INFO ====="
 
           dpkg-deb --info "$DEB"
+
+          echo "===== DEB CONTENTS ====="
+
           dpkg-deb --contents "$DEB"
 
-          dpkg-deb --control "$DEB" "$TEST/control"
-          dpkg-deb --extract "$DEB" "$TEST/data"
+          dpkg-deb \
+            --control \
+            "$DEB" \
+            "$TEST/control"
+
+          dpkg-deb \
+            --extract \
+            "$DEB" \
+            "$TEST/data"
 
           INFO="$TEST/data/Library/PreferenceBundles/AppDataPrefs.bundle/Info.plist"
 
-          test -f             "$TEST/data/Library/MobileSubstrate/DynamicLibraries/AppData.dylib"
+          test -f \
+            "$TEST/data/Library/MobileSubstrate/DynamicLibraries/AppData.dylib"
 
-          test -f             "$TEST/data/Library/MobileSubstrate/DynamicLibraries/AppData.plist"
+          test -f \
+            "$TEST/data/Library/MobileSubstrate/DynamicLibraries/AppData.plist"
 
-          test -x             "$TEST/data/Library/PreferenceBundles/AppDataPrefs.bundle/AppDataDPIPrefs"
+          test -x \
+            "$TEST/data/Library/PreferenceBundles/AppDataPrefs.bundle/AppDataDPIPrefs"
 
           test -f "$INFO"
 
-          test -f             "$TEST/data/Library/PreferenceLoader/Preferences/AppDataPrefs.plist"
+          test -f \
+            "$TEST/data/Library/PreferenceLoader/Preferences/AppDataPrefs.plist"
 
           plutil -lint "$INFO"
 
-          test "$(plutil -extract CFBundlePackageType raw -o - "$INFO")" = "BNDL"
-          test "$(plutil -extract CFBundleExecutable raw -o - "$INFO")" = "AppDataDPIPrefs"
-          test "$(plutil -extract NSPrincipalClass raw -o - "$INFO")" = "ADDPIPreferencesController"
+          test "$(plutil \
+            -extract CFBundlePackageType raw \
+            -o - "$INFO")" = "BNDL"
 
-          xcrun lipo -verify_arch arm64 arm64e             "$TEST/data/Library/MobileSubstrate/DynamicLibraries/AppData.dylib"
+          test "$(plutil \
+            -extract CFBundleExecutable raw \
+            -o - "$INFO")" = "AppDataDPIPrefs"
 
-          xcrun lipo -verify_arch arm64 arm64e             "$TEST/data/Library/PreferenceBundles/AppDataPrefs.bundle/AppDataDPIPrefs"
+          test "$(plutil \
+            -extract NSPrincipalClass raw \
+            -o - "$INFO")" = "ADDPIPreferencesController"
+
+          xcrun lipo \
+            -verify_arch arm64 arm64e \
+            "$TEST/data/Library/MobileSubstrate/DynamicLibraries/AppData.dylib"
+
+          xcrun lipo \
+            -verify_arch arm64 arm64e \
+            "$TEST/data/Library/PreferenceBundles/AppDataPrefs.bundle/AppDataDPIPrefs"
 
           SIZE="$(stat -f%z "$DEB")"
+
           test "$SIZE" -gt 1000
 
           echo "========================================"
@@ -236,3 +344,4 @@ jobs:
           path: out/AppData-DPI-RootHide.deb
           if-no-files-found: error
           retention-days: 30
+```
