@@ -238,6 +238,10 @@ jobs:
             TARGET=iphone:clang:16.5:16.0 \
             ARCHS="arm64 arm64e"
 
+
+      # ==========================================================
+      # BUILD APPDATA DPI PREFERENCES
+      # ==========================================================
       - name: Build AppData DPI Preferences
         shell: bash
         run: |
@@ -250,29 +254,7 @@ jobs:
           make clean || true
 
           make \
-            package \
-            FINALPACKAGE=1 \
-            THEOS_PACKAGE_SCHEME=roothide \
-            TARGET=iphone:clang:16.5:16.0 \
-            ARCHS="arm64 arm64e"
-
-      # ==========================================================
-      # BUILD PREFERENCES
-      # ==========================================================
-      - name: Build AppData DPI Preferences
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          export THEOS="$HOME/theos"
-          export PATH="$HOME/.brew/bin:$HOME/homebrew/bin:$PATH"
-
-          cd DPIAppData/Prefs
-
-          make clean || true
-
-          make \
-            package \
+            all \
             FINALPACKAGE=1 \
             THEOS_PACKAGE_SCHEME=roothide \
             TARGET=iphone:clang:16.5:16.0 \
@@ -291,6 +273,7 @@ jobs:
             find DPIAppData \
               -type f \
               -name "*.dylib" \
+              -not -path "*/Prefs/*" \
               -print -quit
           )"
 
@@ -328,9 +311,9 @@ jobs:
 
 
       # ==========================================================
-      # CREATE REPLACEMENT DEB
+      # CREATE FINAL PACKAGE LAYOUT
       # ==========================================================
-      - name: Create replacement DEB
+      - name: Prepare final DEB layout
         shell: bash
         run: |
           set -euo pipefail
@@ -351,6 +334,7 @@ jobs:
             find DPIAppData \
               -type f \
               -name "*.dylib" \
+              -not -path "*/Prefs/*" \
               -print -quit
           )"
 
@@ -358,7 +342,7 @@ jobs:
 
 
           # ------------------------------------------------------
-          # FIND PREFS
+          # FIND PREFS BINARY
           # ------------------------------------------------------
 
           PREF="$(
@@ -388,7 +372,7 @@ jobs:
 
 
           # ------------------------------------------------------
-          # COPY PREFS
+          # COPY PREFS BINARY
           # ------------------------------------------------------
 
           cp "$PREF" \
@@ -420,15 +404,99 @@ jobs:
 
 
           # ------------------------------------------------------
-          # BUILD DEB
+          # VERIFY PACKAGE CONTENT
           # ------------------------------------------------------
 
-          dpkg-deb \
-            --build \
-            --root-owner-group \
-            out/pkg \
-            out/AppData-DPI-Replacement.deb
+          echo
+          echo "=== Package files ==="
 
+          find out/pkg \
+            -type f \
+            -print \
+            | sort
+
+
+      # ==========================================================
+      # BUILD DEB
+      #
+      # macOS runner không có dpkg-deb.
+      # Dùng Theos package tool để đóng DEB thay vì gọi dpkg-deb.
+      # ==========================================================
+      - name: Build final DEB
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          export THEOS="$HOME/theos"
+
+          rm -f out/*.deb
+
+          echo
+          echo "=== Searching DEB packaging tools ==="
+
+          if command -v dpkg-deb >/dev/null 2>&1; then
+            echo "Using dpkg-deb"
+
+            dpkg-deb \
+              --build \
+              --root-owner-group \
+              out/pkg \
+              out/AppData-DPI-Replacement.deb
+
+          else
+            echo "dpkg-deb is not available on macOS."
+            echo "Trying Theos packaging tools..."
+
+            PACKAGER=""
+
+            for candidate in \
+              "$THEOS/bin/dpkg-deb" \
+              "$THEOS/bin/fakeroot" \
+              "$THEOS/vendor/bin/dpkg-deb" \
+              "$THEOS/vendor/bin/dpkg"; do
+
+              if [ -x "$candidate" ]; then
+                echo "Found: $candidate"
+                PACKAGER="$candidate"
+                break
+              fi
+            done
+
+            if [ -n "$PACKAGER" ] && [[ "$PACKAGER" == *"dpkg-deb" ]]; then
+
+              "$PACKAGER" \
+                --build \
+                --root-owner-group \
+                out/pkg \
+                out/AppData-DPI-Replacement.deb
+
+            else
+              echo
+              echo "ERROR: No dpkg-deb executable is available."
+              echo
+              echo "The final package must be created with a Debian"
+              echo "package builder. Installing the Homebrew dpkg"
+              echo "formula is the fallback."
+              echo
+
+              brew install dpkg
+
+              command -v dpkg-deb
+
+              dpkg-deb \
+                --build \
+                --root-owner-group \
+                out/pkg \
+                out/AppData-DPI-Replacement.deb
+            fi
+          fi
+
+
+          # ------------------------------------------------------
+          # VERIFY DEB
+          # ------------------------------------------------------
+
+          test -f out/AppData-DPI-Replacement.deb
 
           echo
           echo "========================================"
@@ -437,6 +505,31 @@ jobs:
 
           ls -lh \
             out/AppData-DPI-Replacement.deb
+
+
+      # ==========================================================
+      # VERIFY DEB
+      # ==========================================================
+      - name: Verify final DEB
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          DEB="out/AppData-DPI-Replacement.deb"
+
+          test -f "$DEB"
+
+          echo
+          echo "=== Final DEB ==="
+
+          ls -lh "$DEB"
+
+          file "$DEB"
+
+          echo
+          echo "=== DEB magic ==="
+
+          xxd -l 16 "$DEB"
 
 
       # ==========================================================
