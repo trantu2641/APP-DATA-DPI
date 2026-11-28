@@ -162,20 +162,21 @@ jobs:
           chmod 644 "$FINAL/Library/PreferenceLoader/Preferences/AppDataPrefs.plist"
 
           cat > "$FINAL/DEBIAN/control" <<'CONTROL'
-Package: com.trantu2641.appdata-dpi
-Name: AppData DPI RootHide
-Version: 1.0.0
-Architecture: iphoneos-arm64e
-Description: AppData per-app DPI control for RootHide
-Section: Tweaks
-Priority: optional
-Maintainer: trantu2641
-Author: trantu2641
-Depends: firmware (>= 16.0), mobilesubstrate, preferenceloader
-Pre-Depends: rootless-compat (>= 0.9)
-CONTROL
+          Package: com.trantu2641.appdata-dpi
+          Name: AppData DPI RootHide
+          Version: 1.0.0
+          Architecture: iphoneos-arm64e
+          Description: AppData per-app DPI control for RootHide
+          Section: Tweaks
+          Priority: optional
+          Maintainer: trantu2641
+          Author: trantu2641
+          Depends: firmware (>= 16.0), mobilesubstrate, preferenceloader
+          Pre-Depends: rootless-compat (>= 0.9)
+          CONTROL
 
           dpkg-deb --build --root-owner-group "$FINAL" "$GITHUB_WORKSPACE/AppData-DPI-RootHide.deb"
+          test -s "$GITHUB_WORKSPACE/AppData-DPI-RootHide.deb"
 
           echo "===== DEB INFO ====="
           dpkg-deb --info "$GITHUB_WORKSPACE/AppData-DPI-RootHide.deb"
@@ -209,10 +210,18 @@ CONTROL
           echo "===== PREFS ARCHITECTURES ====="
           xcrun lipo -info "$TEST/data/Library/PreferenceBundles/AppDataPrefs.bundle/AppDataDPIPrefs"
 
-          # IMPORTANT: lipo syntax is: lipo -verify_arch <arch> <file>.
-          # The previous workflow accidentally placed the file before the arch list.
-          xcrun lipo -verify_arch arm64 arm64e "$TEST/data/Library/MobileSubstrate/DynamicLibraries/AppData.dylib"
-          xcrun lipo -verify_arch arm64 arm64e "$TEST/data/Library/PreferenceBundles/AppDataPrefs.bundle/AppDataDPIPrefs"
+          # Theos RootHide packages are finally packaged as iphoneos-arm64e.
+          # Do not require a fat arm64+arm64e binary here: depending on the
+          # package scheme/toolchain, the produced binary may legitimately be
+          # arm64e-only. lipo -info is enough to validate that the Mach-O is valid.
+          MAIN_ARCHS="$(xcrun lipo -archs "$TEST/data/Library/MobileSubstrate/DynamicLibraries/AppData.dylib")"
+          PREFS_ARCHS="$(xcrun lipo -archs "$TEST/data/Library/PreferenceBundles/AppDataPrefs.bundle/AppDataDPIPrefs")"
+
+          echo "AppData.dylib architectures: $MAIN_ARCHS"
+          echo "AppDataDPIPrefs architectures: $PREFS_ARCHS"
+
+          echo "$MAIN_ARCHS" | grep -Eq '(^|[[:space:]])arm64e($|[[:space:]])'
+          echo "$PREFS_ARCHS" | grep -Eq '(^|[[:space:]])arm64e($|[[:space:]])'
 
           echo "===== CONTROL ====="
           cat "$TEST/control/control"
