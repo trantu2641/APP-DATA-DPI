@@ -1,0 +1,14 @@
+#import <UIKit/UIKit.h>
+@interface ADDPIPreferencesController:UITableViewController
+@property NSMutableDictionary*p; NSArray*v; NSArray*apps;
+@end
+@implementation ADDPIPreferencesController
+- (id)init{if((self=[super initWithStyle:UITableViewStyleInsetGrouped])){_v=@[@"Mặc định",@"80%",@"90%",@"100%",@"110%",@"120%",@"130%",@"150%",@"Tùy chỉnh"];_p=[NSMutableDictionary dictionaryWithContentsOfFile:@"/var/mobile/Library/Preferences/com.trantu2641.appdata-dpi.plist"];if(!_p)_p=[NSMutableDictionary dictionary];_apps=@[];}return self;}
+- (void)viewDidLoad{[super viewDidLoad];self.title=@"DPI";self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc]initWithBarButtonSystemItem:UIBarButtonSystemItemAdd target:self action:@selector(add)];}
+- (NSInteger)numberOfSectionsInTableView:(UITableView*)t{return _apps.count;}
+- (NSInteger)tableView:(UITableView*)t numberOfRowsInSection:(NSInteger)s{return 9;}
+- (NSString*)tableView:(UITableView*)t titleForHeaderInSection:(NSInteger)s{return _apps[s];}
+- (UITableViewCell*)tableView:(UITableView*)t cellForRowAtIndexPath:(NSIndexPath*)i{UITableViewCell*c=[t dequeueReusableCellWithIdentifier:@"dpi"]?:[[UITableViewCell alloc]initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"dpi"];c.textLabel.text=_v[i.row];c.accessoryType=UITableViewCellAccessoryNone;return c;}
+- (void)tableView:(UITableView*)t didSelectRowAtIndexPath:(NSIndexPath*)i{NSString*b=_apps[i.section];if(i.row==0)[_p removeObjectForKey:b];else if(i.row==8){UIAlertController*a=[UIAlertController alertControllerWithTitle:@"Tùy chỉnh DPI" message:@"50–200%" preferredStyle:UIAlertControllerStyleAlert];[a addTextFieldWithConfigurationHandler:nil];[a addAction:[UIAlertAction actionWithTitle:@"Hủy" style:UIAlertActionStyleCancel handler:nil]];[a addAction:[UIAlertAction actionWithTitle:@"Lưu" style:UIAlertActionStyleDefault handler:^(id x){double q=a.textFields.firstObject.text.doubleValue;if(q>=50&&q<=200)_p[b]=@(q);[_p writeToFile:@"/var/mobile/Library/Preferences/com.trantu2641.appdata-dpi.plist" atomically:YES];[t reloadData];}]];[self presentViewController:a animated:YES completion:nil];return;}else{NSArray*n=@[@100,@80,@90,@100,@110,@120,@130,@150];_p[b]=n[i.row];[_p writeToFile:@"/var/mobile/Library/Preferences/com.trantu2641.appdata-dpi.plist" atomically:YES];}[t reloadData];}
+- (void)add{UIAlertController*a=[UIAlertController alertControllerWithTitle:@"Chọn ứng dụng" message:@"Nhập Bundle ID" preferredStyle:UIAlertControllerStyleAlert];[a addTextFieldWithConfigurationHandler:nil];[a addAction:[UIAlertAction actionWithTitle:@"Hủy" style:UIAlertActionStyleCancel handler:nil]];[a addAction:[UIAlertAction actionWithTitle:@"Thêm" style:UIAlertActionStyleDefault handler:^(id x){NSString*b=a.textFields.firstObject.text;if(b.length&&![_apps containsObject:b])_apps=[_apps arrayByAddingObject:b];[self.tableView reloadData];}]];[self presentViewController:a animated:YES completion:nil];}
+@end
