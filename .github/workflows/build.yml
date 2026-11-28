@@ -51,30 +51,25 @@ jobs:
           DM_PL="$THEOS/vendor/dm.pl/dm.pl"
 
           test -f "$DM_PL"
+          test -s "$DM_PL"
 
           chmod +x "$DM_PL"
 
           mkdir -p "$THEOS/bin"
-
           ln -sf "$DM_PL" "$THEOS/bin/dm.pl"
 
-          # GITHUB_PATH chỉ có hiệu lực ở step tiếp theo.
-          # Cần export PATH ngay trong shell hiện tại.
           export PATH="$THEOS/bin:$PATH"
-
           echo "$THEOS/bin" >> "$GITHUB_PATH"
 
           test -f "$THEOS/makefiles/common.mk"
           test -f "$THEOS/vendor/mod/roothide/package.mk"
 
           echo "Checking dm.pl..."
-
           command -v dm.pl
+          test -x "$THEOS/bin/dm.pl"
 
-          perl "$DM_PL" --help >/dev/null 2>&1 || {
-            echo "::error::Theos dm.pl exists but could not be executed by Perl"
-            exit 1
-          }
+          # Kiểm tra cú pháp Perl, không chạy tham số --help.
+          perl -c "$DM_PL"
 
           echo "RootHide Theos setup passed."
 
