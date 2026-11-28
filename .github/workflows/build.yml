@@ -45,7 +45,23 @@ jobs:
           set -euo pipefail
 
           rm -rf "$THEOS"
-          git clone --depth 1 https://github.com/roothide/theos.git "$THEOS"
+          git clone --depth 1 --recurse-submodules             https://github.com/roothide/theos.git "$THEOS"
+
+          # RootHide/Theos uses dm.pl for DEB packaging. Make sure the
+          # packaging tool is present and reachable from PATH.
+          export PATH="$THEOS/bin:$THEOS/vendor/dm.pl:$PATH"
+
+          if ! command -v dm.pl >/dev/null 2>&1; then
+            DM_PL="$(find "$THEOS" -type f -name 'dm.pl' -perm -111 -print -quit || true)"
+            if [ -n "$DM_PL" ]; then
+              mkdir -p "$THEOS/bin"
+              ln -sf "$DM_PL" "$THEOS/bin/dm.pl"
+            fi
+          fi
+
+          echo "dm.pl:"
+          command -v dm.pl
+          dm.pl --help >/dev/null 2>&1 || true
 
           echo "RootHide Theos:"
           git -C "$THEOS" rev-parse --short HEAD
@@ -82,7 +98,7 @@ jobs:
           xcrun --sdk iphoneos --show-sdk-path
           du -sh "$SDK"
 
-      - name: Verify RootHide Theos package scheme
+      - name: Verify RootHide Theos and packaging tool
         shell: bash
         run: |
           set -euo pipefail
@@ -117,13 +133,33 @@ jobs:
           git -C "$THEOS" remote -v
 
           echo ""
-          echo "RootHide module exists and is ready."
+          echo ""
+          echo "dm.pl locations:"
+          find "$THEOS" -type f -name 'dm.pl' -print
+
+          if ! command -v dm.pl >/dev/null 2>&1; then
+            echo "ERROR: dm.pl is not available in PATH."
+            echo "Theos packaging cannot continue."
+            exit 1
+          fi
+
+          echo ""
+          echo "dm.pl resolved to:"
+          command -v dm.pl
+
+          echo ""
+          echo "RootHide Theos and dm.pl are ready."
 
       - name: Build AppDataDPI tweak
         shell: bash
         working-directory: DPIAppData
         run: |
           set -euo pipefail
+
+          export PATH="$THEOS/bin:$THEOS/vendor/dm.pl:$PATH"
+
+          command -v dm.pl
+          dm.pl --help >/dev/null 2>&1 || true
 
           rm -rf .theos packages
 
@@ -146,6 +182,11 @@ jobs:
         working-directory: DPIAppData/Prefs
         run: |
           set -euo pipefail
+
+          export PATH="$THEOS/bin:$THEOS/vendor/dm.pl:$PATH"
+
+          command -v dm.pl
+          dm.pl --help >/dev/null 2>&1 || true
 
           rm -rf .theos packages
 
@@ -321,3 +362,4 @@ jobs:
           path: out/AppData-DPI-RootHide.deb
           if-no-files-found: error
           retention-days: 30
+
