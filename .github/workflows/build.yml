@@ -207,7 +207,7 @@ jobs:
       # ==========================================================
       # 6. Verify RootHide package scheme
       # ==========================================================
-      - name: Verify RootHide package scheme
+            - name: Verify RootHide package scheme
         shell: bash
         run: |
           set -euo pipefail
@@ -216,40 +216,31 @@ jobs:
           echo "Checking RootHide package scheme"
           echo "========================================"
 
-          ROOTHIDE_DIR=""
+          ROOTHIDE_MODULE="$THEOS/vendor/mod/roothide"
 
-          if [ -d "$THEOS/vendor/lib/iphone/roothide" ]; then
-            ROOTHIDE_DIR="$THEOS/vendor/lib/iphone/roothide"
-          elif [ -d "$THEOS/lib/iphone/roothide" ]; then
-            ROOTHIDE_DIR="$THEOS/lib/iphone/roothide"
-          elif [ -d "$THEOS/vendor/modules/roothide" ]; then
-            ROOTHIDE_DIR="$THEOS/vendor/modules/roothide"
-          elif [ -d "$THEOS/mod/roothide" ]; then
-            ROOTHIDE_DIR="$THEOS/mod/roothide"
+          if [ ! -d "$ROOTHIDE_MODULE" ]; then
+            echo "ERROR: RootHide module not found:"
+            echo "$ROOTHIDE_MODULE"
+
+            echo "Available modules:"
+            find "$THEOS/vendor/mod" -maxdepth 2 -type d -print
+
+            exit 1
           fi
 
-          if [ -z "$ROOTHIDE_DIR" ]; then
-            echo "ERROR: RootHide package scheme is not installed."
+          if [ ! -f "$ROOTHIDE_MODULE/roothide.mk" ]; then
+            echo "ERROR: roothide.mk not found."
 
-            echo ""
-            echo "Searching Theos:"
-            find "$THEOS" \
-              -type d \
-              -name "roothide" \
-              -print
-
-            echo ""
-            echo "Theos remotes:"
-            git -C "$THEOS" remote -v
+            find "$ROOTHIDE_MODULE" -maxdepth 2 -type f -print
 
             exit 1
           fi
 
           echo "RootHide module found:"
-          echo "$ROOTHIDE_DIR"
+          ls -la "$ROOTHIDE_MODULE"
 
           echo ""
-          echo "RootHide package scheme is available."
+          echo "RootHide package scheme verified."
 
 
       # ==========================================================
