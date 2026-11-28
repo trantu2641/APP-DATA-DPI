@@ -31,13 +31,17 @@ jobs:
           set -euo pipefail
 
           brew update
-          brew install ldid xz
+          brew install ldid xz dpkg
 
           echo "ldid:"
           ldid -V || true
 
           echo "clang:"
           xcrun --sdk iphoneos clang --version
+
+          echo "dpkg-deb:"
+          command -v dpkg-deb
+          dpkg-deb --version
 
       - name: Install RootHide Theos
         shell: bash
@@ -49,8 +53,6 @@ jobs:
           git clone --depth 1 --recurse-submodules \
             https://github.com/roothide/theos.git "$THEOS"
 
-          # RootHide Theos ships dm.pl under vendor/dm.pl/dm.pl.
-          # Do not require the file to already have executable bits.
           DM_PL="$THEOS/vendor/dm.pl/dm.pl"
 
           if [ ! -f "$DM_PL" ]; then
@@ -67,13 +69,13 @@ jobs:
           mkdir -p "$THEOS/bin"
           ln -sf "$DM_PL" "$THEOS/bin/dm.pl"
 
-          # Persist the path for every later GitHub Actions step.
           echo "$THEOS/bin" >> "$GITHUB_PATH"
           export PATH="$THEOS/bin:$PATH"
 
           echo "========================================"
           echo "RootHide Theos"
           echo "========================================"
+
           git -C "$THEOS" rev-parse --short HEAD
 
           echo ""
@@ -101,20 +103,28 @@ jobs:
           TMP_SDK="$RUNNER_TEMP/theos-sdks"
 
           rm -rf "$TMP_SDK"
+
           git clone --depth 1 \
             --branch master \
             https://github.com/theos/sdks.git \
             "$TMP_SDK"
 
+          if [ ! -d "$TMP_SDK/iPhoneOS${SDK_VERSION}.sdk" ]; then
+            echo "ERROR: iPhoneOS${SDK_VERSION}.sdk not found."
+            find "$TMP_SDK" -maxdepth 2 -type d -name 'iPhoneOS*.sdk' -print
+            exit 1
+          fi
+
           rm -rf "$SDK"
           mkdir -p "$THEOS/sdks"
+
           cp -R "$TMP_SDK/iPhoneOS${SDK_VERSION}.sdk" "$SDK"
 
           test -d "$SDK"
           test -f "$SDK/SDKSettings.plist"
 
           echo "Installed SDK:"
-          xcrun --sdk iphoneos --show-sdk-path
+          echo "$SDK"
           du -sh "$SDK"
 
       - name: Verify RootHide Theos and dm.pl
@@ -137,6 +147,7 @@ jobs:
 
           mkdir -p "$THEOS/bin"
           ln -sf "$DM_PL" "$THEOS/bin/dm.pl"
+
           echo "$THEOS/bin" >> "$GITHUB_PATH"
           export PATH="$THEOS/bin:$PATH"
 
@@ -162,11 +173,11 @@ jobs:
           set -euo pipefail
 
           export PATH="$THEOS/bin:$PATH"
+
           chmod +x "$THEOS/vendor/dm.pl/dm.pl"
           command -v dm.pl
 
           rm -rf .theos packages
-
           make clean || true
 
           make package \
@@ -177,7 +188,7 @@ jobs:
             GO_EASY_ON_ME=1
 
           echo "Main package output:"
-          find . -maxdepth 4 -type f \
+          find . -maxdepth 5 -type f \
             \( -name '*.deb' -o -name 'AppDataDPI.dylib' -o -name 'AppDataDPI.plist' \) \
             -print
 
@@ -188,11 +199,11 @@ jobs:
           set -euo pipefail
 
           export PATH="$THEOS/bin:$PATH"
+
           chmod +x "$THEOS/vendor/dm.pl/dm.pl"
           command -v dm.pl
 
           rm -rf .theos packages
-
           make clean || true
 
           make package \
@@ -212,56 +223,104 @@ jobs:
         run: |
           set -euo pipefail
 
-          rm -rf "$GITHUB_WORKSPACE/out"
+          OUT="$GITHUB_WORKSPACE/out"
+          PKG="$OUT/pkg"
+
+          rm -rf "$OUT"
+
           mkdir -p \
-            "$GITHUB_WORKSPACE/out/pkg/DEBIAN" \
-            "$GITHUB_WORKSPACE/out/pkg/Library/MobileSubstrate/DynamicLibraries" \
-            "$GITHUB_WORKSPACE/out/pkg/Library/PreferenceBundles/AppDataPrefs.bundle" \
-            "$GITHUB_WORKSPACE/out/pkg/Library/PreferenceLoader/Preferences"
+            "$PKG/DEBIAN" \
+            "$PKG/Library/MobileSubstrate/DynamicLibraries" \
+            "$PKG/Library/PreferenceBundles/AppDataPrefs.bundle" \
+            "$PKG/Library/PreferenceLoader/Preferences"
 
-          find "$GITHUB_WORKSPACE/DPIAppData" \
-            "$GITHUB_WORKSPACE/DPIAppData/Prefs" \
-            -type f -name 'AppDataDPI.dylib' -print -quit \
-            | xargs -I{} cp "{}" \
-              "$GITHUB_WORKSPACE/out/pkg/Library/MobileSubstrate/DynamicLibraries/AppData.dylib"
+          copy_required() {
+            local file="$1"
+            local dest="$2"
 
-          find "$GITHUB_WORKSPACE/DPIAppData" \
-            "$GITHUB_WORKSPACE/DPIAppData/Prefs" \
-            -type f -name 'AppDataDPI.plist' -print -quit \
-            | xargs -I{} cp "{}" \
-              "$GITHUB_WORKSPACE/out/pkg/Library/MobileSubstrate/DynamicLibraries/AppData.plist"
+            if [ ! -f "$file" ]; then
+              echo "ERROR: Required file not found:"
+              echo "$file"
+              echo ""
+              echo "Available files:"
+              find "$GITHUB_WORKSPACE/DPIAppData" -type f -print
+              exit 1
+            fi
 
-          find "$GITHUB_WORKSPACE/DPIAppData/Prefs" \
-            -type f -name 'AppDataDPIPrefs' -print -quit \
-            | xargs -I{} cp "{}" \
-              "$GITHUB_WORKSPACE/out/pkg/Library/PreferenceBundles/AppDataPrefs.bundle/AppDataDPIPrefs"
+            cp "$file" "$dest"
+          }
 
-          find "$GITHUB_WORKSPACE/DPIAppData/Prefs" \
-            -type f -name 'Info.plist' -print -quit \
-            | xargs -I{} cp "{}" \
-              "$GITHUB_WORKSPACE/out/pkg/Library/PreferenceBundles/AppDataPrefs.bundle/Info.plist"
+          MAIN_DYLIB="$(find "$GITHUB_WORKSPACE/DPIAppData" \
+            -type f -name 'AppDataDPI.dylib' -print -quit)"
+
+          MAIN_PLIST="$(find "$GITHUB_WORKSPACE/DPIAppData" \
+            -type f -name 'AppDataDPI.plist' -print -quit)"
+
+          PREFS_BINARY="$(find "$GITHUB_WORKSPACE/DPIAppData/Prefs" \
+            -type f -name 'AppDataDPIPrefs' -print -quit)"
+
+          PREFS_INFO="$(find "$GITHUB_WORKSPACE/DPIAppData/Prefs" \
+            -type f -name 'Info.plist' -print -quit)"
+
+          copy_required "$MAIN_DYLIB" \
+            "$PKG/Library/MobileSubstrate/DynamicLibraries/AppData.dylib"
+
+          copy_required "$MAIN_PLIST" \
+            "$PKG/Library/MobileSubstrate/DynamicLibraries/AppData.plist"
+
+          copy_required "$PREFS_BINARY" \
+            "$PKG/Library/PreferenceBundles/AppDataPrefs.bundle/AppDataDPIPrefs"
+
+          copy_required "$PREFS_INFO" \
+            "$PKG/Library/PreferenceBundles/AppDataPrefs.bundle/Info.plist"
+
+          # PreferenceLoader entry.
+          # Prefer the project's own plist if present.
+          PREFS_PLIST=""
 
           if [ -f "$GITHUB_WORKSPACE/DPIAppData/Prefs/AppDataPrefs.plist" ]; then
-            cp "$GITHUB_WORKSPACE/DPIAppData/Prefs/AppDataPrefs.plist" \
-              "$GITHUB_WORKSPACE/out/pkg/Library/PreferenceLoader/Preferences/AppDataPrefs.plist"
+            PREFS_PLIST="$GITHUB_WORKSPACE/DPIAppData/Prefs/AppDataPrefs.plist"
           elif [ -f "$GITHUB_WORKSPACE/DPIAppData/Prefs/AppDataDPIPrefs.plist" ]; then
-            cp "$GITHUB_WORKSPACE/DPIAppData/Prefs/AppDataDPIPrefs.plist" \
-              "$GITHUB_WORKSPACE/out/pkg/Library/PreferenceLoader/Preferences/AppDataPrefs.plist"
+            PREFS_PLIST="$GITHUB_WORKSPACE/DPIAppData/Prefs/AppDataDPIPrefs.plist"
+          fi
+
+          if [ -n "$PREFS_PLIST" ]; then
+            cp "$PREFS_PLIST" \
+              "$PKG/Library/PreferenceLoader/Preferences/AppDataPrefs.plist"
+            echo "Using project PreferenceLoader plist:"
+            echo "$PREFS_PLIST"
           else
-            echo "WARNING: No PreferenceLoader plist found in Prefs."
+            # AppDataPrefs.plist is part of the PreferenceLoader registration,
+            # not the PreferenceBundle itself. If the source project does not
+            # contain one, create a minimal registration for this bundle.
+            cat > "$PKG/Library/PreferenceLoader/Preferences/AppDataPrefs.plist" <<'EOF'
+          {
+              "entry" = {
+                  "bundle" = "AppDataPrefs";
+              };
+          }
+          EOF
+
+            echo "WARNING: Project has no PreferenceLoader plist."
+            echo "Created fallback AppDataPrefs.plist."
           fi
 
           echo ""
           echo "Collected package files:"
-          find "$GITHUB_WORKSPACE/out/pkg" -type f -print
+          find "$PKG" -type f -print
 
           echo ""
           echo "File sizes:"
           du -h \
-            "$GITHUB_WORKSPACE/out/pkg/Library/MobileSubstrate/DynamicLibraries/AppData.dylib" \
-            "$GITHUB_WORKSPACE/out/pkg/Library/MobileSubstrate/DynamicLibraries/AppData.plist" \
-            "$GITHUB_WORKSPACE/out/pkg/Library/PreferenceBundles/AppDataPrefs.bundle/AppDataDPIPrefs" \
-            "$GITHUB_WORKSPACE/out/pkg/Library/PreferenceBundles/AppDataPrefs.bundle/Info.plist"
+            "$PKG/Library/MobileSubstrate/DynamicLibraries/AppData.dylib" \
+            "$PKG/Library/MobileSubstrate/DynamicLibraries/AppData.plist" \
+            "$PKG/Library/PreferenceBundles/AppDataPrefs.bundle/AppDataDPIPrefs" \
+            "$PKG/Library/PreferenceBundles/AppDataPrefs.bundle/Info.plist" \
+            "$PKG/Library/PreferenceLoader/Preferences/AppDataPrefs.plist"
+
+          echo ""
+          echo "PreferenceLoader plist:"
+          cat "$PKG/Library/PreferenceLoader/Preferences/AppDataPrefs.plist"
 
       - name: Create final AppData DPI DEB
         shell: bash
@@ -273,6 +332,19 @@ jobs:
 
           VERSION="2.7.5-dpi1"
           PACKAGE_NAME="com.jtisvn.appdata-dpi"
+          DEB="$OUT/AppData-DPI-RootHide.deb"
+
+          echo "========================================"
+          echo "Creating Debian package"
+          echo "========================================"
+
+          if ! command -v dpkg-deb >/dev/null 2>&1; then
+            echo "ERROR: dpkg-deb is not installed."
+            exit 1
+          fi
+
+          rm -rf "$PKG/DEBIAN"
+          mkdir -p "$PKG/DEBIAN"
 
           cat > "$PKG/DEBIAN/control" <<EOF
           Package: $PACKAGE_NAME
@@ -289,31 +361,34 @@ jobs:
           #!/bin/sh
           exit 0
           EOF
+
           chmod 0755 "$PKG/DEBIAN/postinst"
 
-          rm -f "$OUT/debian-binary" "$OUT/control.tar.xz" "$OUT/data.tar.xz" "$OUT/${PACKAGE_NAME}_${VERSION}_iphoneos-arm64.deb"
+          rm -f "$DEB"
 
-          printf '2.0\n' > "$OUT/debian-binary"
+          echo "Package control:"
+          cat "$PKG/DEBIAN/control"
 
-          tar -cJf "$OUT/control.tar.xz" \
-            -C "$PKG/DEBIAN" \
-            control postinst
+          echo ""
+          echo "Building with dpkg-deb..."
 
-          tar -cJf "$OUT/data.tar.xz" \
-            -C "$PKG" \
-            Library
+          dpkg-deb --build \
+            --root-owner-group \
+            "$PKG" \
+            "$DEB"
 
-          cd "$OUT"
-          ar rcs "${PACKAGE_NAME}_${VERSION}_iphoneos-arm64.deb" \
-            debian-binary \
-            control.tar.xz \
-            data.tar.xz
-
-          mv "${PACKAGE_NAME}_${VERSION}_iphoneos-arm64.deb" \
-            "$OUT/AppData-DPI-RootHide.deb"
-
+          echo ""
           echo "Final package:"
-          ls -lh "$OUT/AppData-DPI-RootHide.deb"
+          ls -lh "$DEB"
+
+          FILE_SIZE="$(stat -f%z "$DEB")"
+
+          if [ "$FILE_SIZE" -lt 1000 ]; then
+            echo "ERROR: DEB is suspiciously small: ${FILE_SIZE} bytes"
+            exit 1
+          fi
+
+          echo "DEB size: ${FILE_SIZE} bytes"
 
       - name: Validate DEB
         shell: bash
@@ -324,34 +399,42 @@ jobs:
           TEST="$RUNNER_TEMP/deb-test"
 
           rm -rf "$TEST"
-          mkdir -p "$TEST"
-
-          cd "$TEST"
-          ar x "$DEB"
-
-          test -f debian-binary
-          test -f control.tar.xz
-          test -f data.tar.xz
-
-          mkdir control data
-          tar -xJf control.tar.xz -C control
-          tar -xJf data.tar.xz -C data
+          mkdir -p "$TEST/control" "$TEST/data"
 
           echo "========================================"
-          echo "CONTROL"
+          echo "Validating DEB"
           echo "========================================"
-          cat control/control
+
+          dpkg-deb --info "$DEB"
+          dpkg-deb --contents "$DEB"
+
+          dpkg-deb --control "$DEB" "$TEST/control"
+          dpkg-deb --extract "$DEB" "$TEST/data"
 
           echo ""
-          echo "========================================"
-          echo "DATA"
-          echo "========================================"
-          find data -type f -print
+          echo "CONTROL:"
+          cat "$TEST/control/control"
 
-          test -f data/Library/MobileSubstrate/DynamicLibraries/AppData.dylib
-          test -f data/Library/MobileSubstrate/DynamicLibraries/AppData.plist
-          test -f data/Library/PreferenceBundles/AppDataPrefs.bundle/AppDataDPIPrefs
-          test -f data/Library/PreferenceBundles/AppDataPrefs.bundle/Info.plist
+          echo ""
+          echo "DATA:"
+          find "$TEST/data" -type f -print
+
+          test -f "$TEST/control/control"
+
+          test -f \
+            "$TEST/data/Library/MobileSubstrate/DynamicLibraries/AppData.dylib"
+
+          test -f \
+            "$TEST/data/Library/MobileSubstrate/DynamicLibraries/AppData.plist"
+
+          test -f \
+            "$TEST/data/Library/PreferenceBundles/AppDataPrefs.bundle/AppDataDPIPrefs"
+
+          test -f \
+            "$TEST/data/Library/PreferenceBundles/AppDataPrefs.bundle/Info.plist"
+
+          test -f \
+            "$TEST/data/Library/PreferenceLoader/Preferences/AppDataPrefs.plist"
 
           echo ""
           echo "========================================"
