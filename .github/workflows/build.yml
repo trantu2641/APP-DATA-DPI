@@ -165,12 +165,24 @@ jobs:
             "$FINAL/Library/PreferenceBundles/AppDataPrefs.bundle" \
             "$FINAL/Library/PreferenceLoader/Preferences"
 
-          # Find the binaries from the packages produced by Theos.
+          # Theos puts the compiled preference bundle binary in the .deb.
+          # Info.plist and the PreferenceLoader entry are project metadata and
+          # are not guaranteed to be packaged into the intermediate .deb.
           MAIN_DYLIB="$(find "$RUNNER_TEMP/deb-tweak" -type f -name '*.dylib' -print -quit)"
           MAIN_PLIST="$(find "$RUNNER_TEMP/deb-tweak" -type f -path '*/DynamicLibraries/*.plist' -print -quit)"
           PREFS_BINARY="$(find "$RUNNER_TEMP/deb-prefs" -type f -name 'AppDataDPIPrefs' -print -quit)"
-          PREFS_INFO="$(find "$RUNNER_TEMP/deb-prefs" -type f -path '*/AppDataDPIPrefs.bundle/Info.plist' -print -quit)"
-          PREFS_LOADER="$(find "$RUNNER_TEMP/deb-prefs" -type f -path '*/PreferenceLoader/Preferences/*.plist' -print -quit)"
+
+          PREFS_INFO="$GITHUB_WORKSPACE/DPIAppData/Prefs/Info.plist"
+          PREFS_LOADER="$GITHUB_WORKSPACE/DPIAppData/Prefs/AppDataPrefs.plist"
+
+          # Support repositories where these two metadata files are stored
+          # elsewhere, while still failing with a useful diagnostic if absent.
+          if [ ! -f "$PREFS_INFO" ]; then
+            PREFS_INFO="$(find "$GITHUB_WORKSPACE/DPIAppData" -type f -path '*/AppDataDPIPrefs.bundle/Info.plist' -print -quit)"
+          fi
+          if [ ! -f "$PREFS_LOADER" ]; then
+            PREFS_LOADER="$(find "$GITHUB_WORKSPACE/DPIAppData" -type f -path '*/PreferenceLoader/Preferences/AppDataPrefs.plist' -print -quit)"
+          fi
 
           echo "MAIN_DYLIB=$MAIN_DYLIB"
           echo "MAIN_PLIST=$MAIN_PLIST"
@@ -181,8 +193,8 @@ jobs:
           test -n "$MAIN_DYLIB"
           test -n "$MAIN_PLIST"
           test -n "$PREFS_BINARY"
-          test -n "$PREFS_INFO"
-          test -n "$PREFS_LOADER"
+          test -f "$PREFS_INFO"
+          test -f "$PREFS_LOADER"
 
           cp "$MAIN_DYLIB" "$FINAL/Library/MobileSubstrate/DynamicLibraries/AppData.dylib"
           cp "$MAIN_PLIST" "$FINAL/Library/MobileSubstrate/DynamicLibraries/AppData.plist"
