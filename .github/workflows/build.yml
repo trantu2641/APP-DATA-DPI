@@ -30,7 +30,16 @@ jobs:
         run: |
           set -euo pipefail
           brew update
-          brew install dpkg
+          brew install dpkg ldid
+
+          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+          echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
+          echo "/usr/local/bin" >> "$GITHUB_PATH"
+
+          echo "===== BUILD TOOLS ====="
+          command -v dpkg-deb
+          command -v ldid
+          ldid -V || true
 
       - name: Install RootHide Theos
         shell: bash
