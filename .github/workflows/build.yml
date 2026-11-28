@@ -1,80 +1,83 @@
-
 name: Build AppData DPI
 
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: macos-26
-    steps:
-      - uses: actions/checkout@v4
 
-      - name: Install Theos and iOS SDK
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install RootHide Theos
         shell: bash
         run: |
           set -euo pipefail
-
-          if [ ! -f "$HOME/theos/makefiles/common.mk" ]; then
-            rm -rf "$HOME/theos"
-            git clone --depth 1 https://github.com/theos/theos.git "$HOME/theos"
-          fi
-
-          mkdir -p "$HOME/theos/sdks"
-
-          if [ ! -d "$HOME/theos/sdks/iPhoneOS16.5.sdk" ]; then
-            git clone --depth 1 https://github.com/theos/sdks.git "$RUNNER_TEMP/theos-sdks"
-            find "$RUNNER_TEMP/theos-sdks" -maxdepth 1 \
-              -type d -name 'iPhoneOS*.sdk' \
-              -exec mv {} "$HOME/theos/sdks/" \;
-          fi
-
+          rm -rf "$HOME/theos"
+          git clone --depth 1 https://github.com/roothide/theos.git "$HOME/theos"
           echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
           echo "$HOME/theos/bin" >> "$GITHUB_PATH"
 
+      - name: Install iOS SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/theos/sdks"
+          if [ ! -d "$HOME/theos/sdks/iPhoneOS16.5.sdk" ]; then
+            rm -rf "$RUNNER_TEMP/theos-sdks"
+            git clone --depth 1 https://github.com/theos/sdks.git "$RUNNER_TEMP/theos-sdks"
+            SDK="$(find "$RUNNER_TEMP/theos-sdks" -maxdepth 1 -type d -name 'iPhoneOS16.5.sdk' -print -quit)"
+            test -n "$SDK"
+            cp -R "$SDK" "$HOME/theos/sdks/"
+          fi
           test -f "$HOME/theos/makefiles/common.mk"
-          ls "$HOME/theos/sdks"
+          test -d "$HOME/theos/vendor/mod/roothide" || test -d "$HOME/theos/mod/roothide"
 
       - name: Build tweak
         shell: bash
         run: |
           set -euo pipefail
           cd DPIAppData
-          make clean
-          make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide
+          make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide
 
       - name: Build preferences
         shell: bash
         run: |
           set -euo pipefail
           cd DPIAppData/Prefs
-          make clean
-          make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide
+          make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide
 
-      - name: Merge packages
+      - name: Merge DEB
         shell: bash
         run: |
           set -euo pipefail
-          rm -rf work out
-          mkdir -p work/DEBIAN work/payload out
+          rm -rf "$RUNNER_TEMP/pkg"
+          mkdir -p "$RUNNER_TEMP/pkg/DEBIAN" "$RUNNER_TEMP/pkg/payload"
 
-          TWEAK_DEB=$(find DPIAppData/packages -maxdepth 1 -name '*.deb' -print -quit)
-          PREFS_DEB=$(find DPIAppData/Prefs/packages -maxdepth 1 -name '*.deb' -print -quit)
-
+          TWEAK_DEB="$(find DPIAppData/packages -maxdepth 1 -name '*.deb' -print -quit)"
+          PREFS_DEB="$(find DPIAppData/Prefs/packages -maxdepth 1 -name '*.deb' -print -quit)"
           test -n "$TWEAK_DEB"
           test -n "$PREFS_DEB"
 
-          dpkg-deb -x "$TWEAK_DEB" work/payload
-          dpkg-deb -x "$PREFS_DEB" work/payload
-          dpkg-deb -e "$TWEAK_DEB" work/DEBIAN
+          dpkg-deb -x "$TWEAK_DEB" "$RUNNER_TEMP/pkg/payload"
+          dpkg-deb -x "$PREFS_DEB" "$RUNNER_TEMP/pkg/payload"
+          dpkg-deb -e "$TWEAK_DEB" "$RUNNER_TEMP/pkg/DEBIAN"
 
-          sed -i '' 's/^Package:.*/Package: com.trantu2641.appdata-dpi/' work/DEBIAN/control
-          sed -i '' 's/^Description:.*/Description: Per-app DPI runtime for AppData/' work/DEBIAN/control
+          sed -i.bak 's/^Package:.*/Package: com.trantu2641.appdata-dpi/' "$RUNNER_TEMP/pkg/DEBIAN/control"
+          sed -i.bak 's/^Name:.*/Name: AppData DPI/' "$RUNNER_TEMP/pkg/DEBIAN/control"
+          sed -i.bak 's/^Version:.*/Version: 1.0.0/' "$RUNNER_TEMP/pkg/DEBIAN/control"
+          rm -f "$RUNNER_TEMP/pkg/DEBIAN/control.bak"
 
-          dpkg-deb -b -Zxz work out/AppData-DPI-roothide.deb
-          dpkg-deb -I out/AppData-DPI-roothide.deb
+          mkdir -p out
+          dpkg-deb -b -Zxz "$RUNNER_TEMP/pkg" out/AppData-DPI-roothide.deb
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload DEB
+        uses: actions/upload-artifact@v4
         with:
           name: AppData-DPI-roothide
           path: out/AppData-DPI-roothide.deb
