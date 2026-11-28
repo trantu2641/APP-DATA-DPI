@@ -2,7 +2,7 @@ Package: com.trantu2641.appdata-dpi-prefs
 Name: AppData DPI Preferences
 Version: 1.0.0
 Architecture: iphoneos-arm64e
-Description: Per-app DPI preferences bundle for AppData
+Description: Per-app DPI preferences bundle for AppData DPI
 Maintainer: trantu2641
 Author: trantu2641
 Section: Tweaks

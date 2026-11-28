@@ -9,7 +9,7 @@ static NSString * const kDPIPlist =
 @interface ADDPIPreferencesController : PSListController
 @property(nonatomic,strong) NSMutableDictionary *p;
 @property(nonatomic,strong) NSArray *v;
-@property(nonatomic,strong) NSArray *apps;
+@property(nonatomic,strong) NSMutableArray *apps;
 @end
 
 @implementation ADDPIPreferencesController
@@ -18,10 +18,13 @@ static NSString * const kDPIPlist =
 @synthesize v = _v;
 @synthesize apps = _apps;
 
-- (id)initForContentSize:(CGSize)size {
+- (id)initForContentSize:(CGSize)size
+{
     self = [super initForContentSize:size];
+
     if (self) {
         _p = [NSMutableDictionary dictionaryWithContentsOfFile:kDPIPlist];
+
         if (!_p) {
             _p = [NSMutableDictionary dictionary];
         }
@@ -38,25 +41,49 @@ static NSString * const kDPIPlist =
             @"Tùy chỉnh"
         ];
 
-        NSMutableArray *list = [NSMutableArray array];
+        _apps = [NSMutableArray array];
 
-        /*
-         * Có thể thêm Bundle ID thủ công bằng nút +.
-         * Các Bundle ID đã có trong plist cũng được giữ lại.
-         */
-        NSDictionary *saved = [_p isKindOfClass:[NSDictionary class]]
-            ? _p[@"apps"] : nil;
+        NSDictionary *saved = _p[@"apps"];
 
         if ([saved isKindOfClass:[NSDictionary class]]) {
-            [list addObjectsFromArray:[saved allKeys]];
+            [_apps addObjectsFromArray:saved.allKeys];
         }
 
-        self.apps = [list sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)];
+        [_apps sortUsingSelector:
+            @selector(localizedCaseInsensitiveCompare:)];
     }
+
     return self;
 }
 
-- (NSArray *)specifiers {
+- (void)save
+{
+    if (!_p) {
+        _p = [NSMutableDictionary dictionary];
+    }
+
+    [_p writeToFile:kDPIPlist atomically:YES];
+}
+
+- (void)addBundleID:(NSString *)bundleID
+{
+    if (bundleID.length == 0) {
+        return;
+    }
+
+    if (![_apps containsObject:bundleID]) {
+        [_apps addObject:bundleID];
+
+        [_apps sortUsingSelector:
+            @selector(localizedCaseInsensitiveCompare:)];
+
+        [self setSpecifiers:nil];
+        [self reloadSpecifiers];
+    }
+}
+
+- (NSArray *)specifiers
+{
     if (_specifiers) {
         return _specifiers;
     }
@@ -72,8 +99,9 @@ static NSString * const kDPIPlist =
                                          cell:PSGroupCell
                                          edit:nil];
 
-    [group setProperty:@"Chọn ứng dụng và đặt DPI riêng cho từng ứng dụng."
-                forKey:@"footerText"];
+    [group setProperty:
+        @"Chọn ứng dụng và đặt DPI riêng cho từng Bundle ID."
+        forKey:@"footerText"];
 
     [s addObject:group];
 
@@ -89,11 +117,9 @@ static NSString * const kDPIPlist =
     [add setProperty:@"add" forKey:@"action"];
     [s addObject:add];
 
-    for (NSString *bundleID in self.apps) {
-        NSString *title = bundleID;
-
+    for (NSString *bundleID in _apps) {
         PSSpecifier *app =
-            [PSSpecifier preferenceSpecifierNamed:title
+            [PSSpecifier preferenceSpecifierNamed:bundleID
                                            target:self
                                               set:nil
                                               get:nil
@@ -102,6 +128,8 @@ static NSString * const kDPIPlist =
                                              edit:nil];
 
         [app setProperty:bundleID forKey:@"bundleIdentifier"];
+        [app setProperty:bundleID forKey:@"id"];
+
         [s addObject:app];
     }
 
@@ -109,161 +137,137 @@ static NSString * const kDPIPlist =
     return _specifiers;
 }
 
-- (NSString *)tableView:(UITableView *)t
- titleForHeaderInSection:(NSInteger)s
+- (void)showDPIForBundleID:(NSString *)bundleID
 {
-    if (s < (NSInteger)self.apps.count) {
-        return self.apps[s];
-    }
-
-    return nil;
-}
-
-- (NSInteger)tableView:(UITableView *)t
- numberOfRowsInSection:(NSInteger)section
-{
-    return self.apps.count > 0 ? self.v.count : 0;
-}
-
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)t
-{
-    return self.apps.count;
-}
-
-- (UITableViewCell *)tableView:(UITableView *)t
-         cellForRowAtIndexPath:(NSIndexPath *)i
-{
-    UITableViewCell *c =
-        [t dequeueReusableCellWithIdentifier:@"dpi"];
-
-    if (!c) {
-        c = [[UITableViewCell alloc]
-             initWithStyle:UITableViewCellStyleDefault
-             reuseIdentifier:@"dpi"];
-    }
-
-    if (i.row < (NSInteger)self.v.count) {
-        c.textLabel.text = self.v[i.row];
-    }
-
-    c.accessoryType = UITableViewCellAccessoryNone;
-
-    NSString *bundleID = nil;
-    if (i.section < (NSInteger)self.apps.count) {
-        bundleID = self.apps[i.section];
-    }
-
-    NSNumber *current = nil;
-    NSDictionary *saved = self.p[@"apps"];
-    if ([saved isKindOfClass:[NSDictionary class]] && bundleID.length) {
-        current = saved[bundleID];
-    }
-
-    if (i.row == 0) {
-        c.accessoryType = current ? UITableViewCellAccessoryNone
-                                  : UITableViewCellAccessoryCheckmark;
-    } else if (i.row < (NSInteger)self.v.count - 1) {
-        NSInteger dpi = [self.v[i.row] integerValue];
-        if (current.integerValue == dpi) {
-            c.accessoryType = UITableViewCellAccessoryCheckmark;
-        }
-    }
-
-    return c;
-}
-
-- (void)tableView:(UITableView *)t
- didSelectRowAtIndexPath:(NSIndexPath *)i
-{
-    if (i.section >= (NSInteger)self.apps.count ||
-        i.row >= (NSInteger)self.v.count) {
+    if (bundleID.length == 0) {
         return;
     }
 
-    NSString *bundleID = self.apps[i.section];
-    NSString *label = self.v[i.row];
+    UIAlertController *a =
+        [UIAlertController alertControllerWithTitle:bundleID
+                                            message:nil
+                                     preferredStyle:UIAlertControllerStyleActionSheet];
 
-    NSMutableDictionary *saved = [NSMutableDictionary dictionary];
+    NSDictionary *apps = _p[@"apps"];
+    NSNumber *current = [apps isKindOfClass:[NSDictionary class]]
+        ? apps[bundleID] : nil;
 
-    NSDictionary *oldApps = self.p[@"apps"];
-    if ([oldApps isKindOfClass:[NSDictionary class]]) {
-        [saved addEntriesFromDictionary:oldApps];
-    }
-
-    if (i.row == 0) {
-        [saved removeObjectForKey:bundleID];
-    } else if (i.row == 8) {
-        UIAlertController *a =
-            [UIAlertController alertControllerWithTitle:@"Tùy chỉnh DPI"
-                                                message:@"Nhập DPI từ 50% đến 200%."
-                                         preferredStyle:UIAlertControllerStyleAlert];
-
-        [a addTextFieldWithConfigurationHandler:^(UITextField *f) {
-            f.keyboardType = UIKeyboardTypeNumberPad;
-            f.placeholder = @"100";
-        }];
-
+    for (NSString *label in _v) {
         [a addAction:
-            [UIAlertAction actionWithTitle:@"Hủy"
-                                     style:UIAlertActionStyleCancel
-                                   handler:nil]];
-
-        [a addAction:
-            [UIAlertAction actionWithTitle:@"Lưu"
+            [UIAlertAction actionWithTitle:label
                                      style:UIAlertActionStyleDefault
-                                   handler:^(__unused UIAlertAction *x) {
-            NSInteger dpi =
-                a.textFields.firstObject.text.integerValue;
+                                   handler:^(__unused UIAlertAction *action) {
+            NSMutableDictionary *newApps = [NSMutableDictionary dictionary];
 
-            if (dpi < 50) {
-                dpi = 50;
-            }
-
-            if (dpi > 200) {
-                dpi = 200;
-            }
-
-            NSMutableDictionary *apps =
-                [NSMutableDictionary dictionary];
-
-            NSDictionary *old =
-                self.p[@"apps"];
+            NSDictionary *old = self.p[@"apps"];
 
             if ([old isKindOfClass:[NSDictionary class]]) {
-                [apps addEntriesFromDictionary:old];
+                [newApps addEntriesFromDictionary:old];
             }
 
-            apps[bundleID] = @(dpi);
+            if ([label isEqualToString:@"Mặc định"]) {
+                [newApps removeObjectForKey:bundleID];
+            }
+            else if ([label isEqualToString:@"Tùy chỉnh"]) {
+                [self showCustomDPIForBundleID:bundleID];
+                return;
+            }
+            else {
+                NSInteger dpi = label.integerValue;
 
-            self.p[@"apps"] = apps;
-            [self.p writeToFile:kDPIPlist atomically:YES];
+                if (dpi >= 50 && dpi <= 200) {
+                    newApps[bundleID] = @(dpi);
+                }
+            }
 
-            [t reloadData];
+            self.p[@"apps"] = newApps;
+            [self save];
+            [self reloadSpecifiers];
         }]];
-
-        [self presentViewController:a animated:YES completion:nil];
-        [t deselectRowAtIndexPath:i animated:YES];
-        return;
-    } else {
-        NSInteger dpi = [label integerValue];
-
-        if (dpi >= 50 && dpi <= 200) {
-            saved[bundleID] = @(dpi);
-        }
     }
 
-    self.p[@"apps"] = saved;
-    [self.p writeToFile:kDPIPlist atomically:YES];
+    [a addAction:
+        [UIAlertAction actionWithTitle:@"Hủy"
+                                 style:UIAlertActionStyleCancel
+                               handler:nil]];
 
-    [t reloadData];
-    [t deselectRowAtIndexPath:i animated:YES];
+    [self presentViewController:a animated:YES completion:nil];
+
+    (void)current;
+}
+
+- (void)showCustomDPIForBundleID:(NSString *)bundleID
+{
+    UIAlertController *a =
+        [UIAlertController alertControllerWithTitle:@"Tùy chỉnh DPI"
+                                            message:@"Nhập giá trị từ 50% đến 200%."
+                                     preferredStyle:UIAlertControllerStyleAlert];
+
+    [a addTextFieldWithConfigurationHandler:^(UITextField *f) {
+        f.keyboardType = UIKeyboardTypeNumberPad;
+        f.placeholder = @"100";
+    }];
+
+    [a addAction:
+        [UIAlertAction actionWithTitle:@"Hủy"
+                                 style:UIAlertActionStyleCancel
+                               handler:nil]];
+
+    [a addAction:
+        [UIAlertAction actionWithTitle:@"Lưu"
+                                 style:UIAlertActionStyleDefault
+                               handler:^(__unused UIAlertAction *action) {
+        NSInteger dpi =
+            a.textFields.firstObject.text.integerValue;
+
+        if (dpi < 50) {
+            dpi = 50;
+        }
+
+        if (dpi > 200) {
+            dpi = 200;
+        }
+
+        NSMutableDictionary *newApps =
+            [NSMutableDictionary dictionary];
+
+        NSDictionary *old = self.p[@"apps"];
+
+        if ([old isKindOfClass:[NSDictionary class]]) {
+            [newApps addEntriesFromDictionary:old];
+        }
+
+        newApps[bundleID] = @(dpi);
+        self.p[@"apps"] = newApps;
+
+        [self save];
+        [self reloadSpecifiers];
+    }]];
+
+    [self presentViewController:a animated:YES completion:nil];
+}
+
+- (void)tableView:(UITableView *)tableView
+ didSelectRowAtIndexPath:(NSIndexPath *)indexPath
+{
+    if (indexPath.row == 0) {
+        return;
+    }
+
+    NSInteger appIndex = indexPath.row - 1;
+
+    if (appIndex >= 0 && appIndex < (NSInteger)_apps.count) {
+        [self showDPIForBundleID:_apps[appIndex]];
+    }
+
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
 }
 
 - (void)add
 {
     UIAlertController *a =
-        [UIAlertController alertControllerWithTitle:@"Chọn ứng dụng"
-                                            message:@"Nhập Bundle ID"
+        [UIAlertController alertControllerWithTitle:@"Thêm ứng dụng"
+                                            message:@"Nhập Bundle ID của ứng dụng."
                                      preferredStyle:UIAlertControllerStyleAlert];
 
     [a addTextFieldWithConfigurationHandler:^(UITextField *f) {
@@ -281,27 +285,13 @@ static NSString * const kDPIPlist =
     [a addAction:
         [UIAlertAction actionWithTitle:@"Thêm"
                                  style:UIAlertActionStyleDefault
-                               handler:^(__unused UIAlertAction *x) {
+                               handler:^(__unused UIAlertAction *action) {
         NSString *bundleID =
             [a.textFields.firstObject.text
                 stringByTrimmingCharactersInSet:
                     [NSCharacterSet whitespaceAndNewlineCharacterSet]];
 
-        if (!bundleID.length) {
-            return;
-        }
-
-        if (![self.apps containsObject:bundleID]) {
-            self.apps =
-                [self.apps arrayByAddingObject:bundleID];
-
-            self.apps =
-                [self.apps sortedArrayUsingSelector:
-                    @selector(localizedCaseInsensitiveCompare:)];
-
-            [self setSpecifiers:nil];
-            [self reloadSpecifiers];
-        }
+        [self addBundleID:bundleID];
     }]];
 
     [self presentViewController:a animated:YES completion:nil];
