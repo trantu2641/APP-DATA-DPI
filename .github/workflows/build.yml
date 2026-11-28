@@ -58,6 +58,8 @@ jobs:
           mkdir -p "$THEOS/bin"
           ln -sf "$DM_PL" "$THEOS/bin/dm.pl"
 
+          # GITHUB_PATH chỉ áp dụng cho step tiếp theo.
+          # Export PATH để dùng ngay trong step hiện tại.
           export PATH="$THEOS/bin:$PATH"
           echo "$THEOS/bin" >> "$GITHUB_PATH"
 
@@ -68,7 +70,7 @@ jobs:
           command -v dm.pl
           test -x "$THEOS/bin/dm.pl"
 
-          # Kiểm tra cú pháp Perl, không chạy tham số --help.
+          # Chỉ kiểm tra cú pháp Perl, không chạy --help.
           perl -c "$DM_PL"
 
           echo "RootHide Theos setup passed."
@@ -117,6 +119,30 @@ jobs:
             ARCHS="arm64 arm64e" \
             GO_EASY_ON_ME=1
 
+          echo "========================================"
+          echo "TWEAK PACKAGE OUTPUT"
+          echo "========================================"
+
+          find "$PWD/packages" \
+            -maxdepth 1 \
+            -type f \
+            -name '*.deb' \
+            -print
+
+          TWEAK_DEB="$(
+            find "$PWD/packages" \
+              -maxdepth 1 \
+              -type f \
+              -name '*.deb' \
+              -print \
+              -quit
+          )"
+
+          test -n "$TWEAK_DEB"
+          test -f "$TWEAK_DEB"
+
+          echo "Tweak package: $TWEAK_DEB"
+
       - name: Build AppData DPI Preferences
         shell: bash
         working-directory: DPIAppData/Prefs
@@ -133,6 +159,30 @@ jobs:
             TARGET="$TARGET" \
             ARCHS="arm64 arm64e" \
             GO_EASY_ON_ME=1
+
+          echo "========================================"
+          echo "PREFERENCES PACKAGE OUTPUT"
+          echo "========================================"
+
+          find "$PWD/packages" \
+            -maxdepth 1 \
+            -type f \
+            -name '*.deb' \
+            -print
+
+          PREFS_DEB="$(
+            find "$PWD/packages" \
+              -maxdepth 1 \
+              -type f \
+              -name '*.deb' \
+              -print \
+              -quit
+          )"
+
+          test -n "$PREFS_DEB"
+          test -f "$PREFS_DEB"
+
+          echo "Preferences package: $PREFS_DEB"
 
       - name: Assemble final DEB
         shell: bash
@@ -151,66 +201,120 @@ jobs:
             "$PKG/Library/PreferenceBundles/AppDataPrefs.bundle" \
             "$PKG/Library/PreferenceLoader/Preferences"
 
-          echo "========================================"
-          echo "SEARCHING BUILD OUTPUTS"
-          echo "========================================"
-
-          echo "--- AppDataDPI files ---"
-          find "$ROOT/DPIAppData" \
-            -type f \
-            -not -path '*/.theos/*' \
-            -not -path '*/packages/*' \
-            -print
-
-          echo "--- Preference files ---"
-          find "$ROOT/DPIAppData/Prefs" \
-            -type f \
-            -not -path '*/.theos/*' \
-            -not -path '*/packages/*' \
-            -print
-
-          find_file() {
-            find "$1" \
+          TWEAK_DEB="$(
+            find "$ROOT/DPIAppData/packages" \
+              -maxdepth 1 \
               -type f \
-              -name "$2" \
-              -not -path '*/.theos/*' \
-              -not -path '*/packages/*' \
+              -name '*.deb' \
               -print \
               -quit
-          }
+          )"
 
-          MAIN_DYLIB="$(find_file "$ROOT/DPIAppData" 'AppDataDPI.dylib')"
-          MAIN_PLIST="$(find_file "$ROOT/DPIAppData" 'AppDataDPI.plist')"
+          PREFS_DEB="$(
+            find "$ROOT/DPIAppData/Prefs/packages" \
+              -maxdepth 1 \
+              -type f \
+              -name '*.deb' \
+              -print \
+              -quit
+          )"
 
-          PREFS_BINARY="$(find_file \
-            "$ROOT/DPIAppData/Prefs" \
-            'AppDataDPIPrefs')"
+          test -n "$TWEAK_DEB"
+          test -f "$TWEAK_DEB"
 
-          echo ""
-          echo "MAIN_DYLIB   = $MAIN_DYLIB"
-          echo "MAIN_PLIST   = $MAIN_PLIST"
-          echo "PREFS_BINARY = $PREFS_BINARY"
-          echo ""
+          test -n "$PREFS_DEB"
+          test -f "$PREFS_DEB"
 
-          test -n "$MAIN_DYLIB"
-          test -f "$MAIN_DYLIB"
+          echo "========================================"
+          echo "TWEAK DEB"
+          echo "$TWEAK_DEB"
+          echo "========================================"
 
-          test -n "$MAIN_PLIST"
-          test -f "$MAIN_PLIST"
+          echo "========================================"
+          echo "PREFERENCES DEB"
+          echo "$PREFS_DEB"
+          echo "========================================"
+
+          TWEAK_EXTRACT="$RUNNER_TEMP/appdata-tweak"
+          PREFS_EXTRACT="$RUNNER_TEMP/appdata-prefs"
+
+          rm -rf "$TWEAK_EXTRACT" "$PREFS_EXTRACT"
+
+          mkdir -p "$TWEAK_EXTRACT" "$PREFS_EXTRACT"
+
+          dpkg-deb \
+            --extract \
+            "$TWEAK_DEB" \
+            "$TWEAK_EXTRACT"
+
+          dpkg-deb \
+            --extract \
+            "$PREFS_DEB" \
+            "$PREFS_EXTRACT"
+
+          echo "========================================"
+          echo "TWEAK PACKAGE CONTENTS"
+          echo "========================================"
+
+          find "$TWEAK_EXTRACT" \
+            -type f \
+            -print
+
+          echo "========================================"
+          echo "PREFERENCES PACKAGE CONTENTS"
+          echo "========================================"
+
+          find "$PREFS_EXTRACT" \
+            -type f \
+            -print
+
+          TWEAK_DYLIB="$(
+            find "$TWEAK_EXTRACT" \
+              -type f \
+              -name '*.dylib' \
+              -print \
+              -quit
+          )"
+
+          TWEAK_PLIST="$(
+            find "$TWEAK_EXTRACT" \
+              -type f \
+              -name '*.plist' \
+              -path '*DynamicLibraries*' \
+              -print \
+              -quit
+          )"
+
+          PREFS_BINARY="$(
+            find "$PREFS_EXTRACT" \
+              -type f \
+              -name 'AppDataDPIPrefs' \
+              -print \
+              -quit
+          )"
+
+          test -n "$TWEAK_DYLIB"
+          test -f "$TWEAK_DYLIB"
+
+          test -n "$TWEAK_PLIST"
+          test -f "$TWEAK_PLIST"
 
           test -n "$PREFS_BINARY"
           test -f "$PREFS_BINARY"
 
           echo "========================================"
-          echo "COPYING FILES"
+          echo "FOUND BUILD OUTPUTS"
           echo "========================================"
+          echo "DYLIB  : $TWEAK_DYLIB"
+          echo "PLIST  : $TWEAK_PLIST"
+          echo "PREFS  : $PREFS_BINARY"
 
           install -m 0644 \
-            "$MAIN_DYLIB" \
+            "$TWEAK_DYLIB" \
             "$PKG/Library/MobileSubstrate/DynamicLibraries/AppData.dylib"
 
           install -m 0644 \
-            "$MAIN_PLIST" \
+            "$TWEAK_PLIST" \
             "$PKG/Library/MobileSubstrate/DynamicLibraries/AppData.plist"
 
           install -m 0755 \
@@ -300,7 +404,9 @@ jobs:
 
           ls -lh "$OUT/AppData-DPI-RootHide.deb"
 
-          dpkg-deb --info "$OUT/AppData-DPI-RootHide.deb"
+          dpkg-deb \
+            --info \
+            "$OUT/AppData-DPI-RootHide.deb"
 
       - name: Validate DEB
         shell: bash
@@ -318,11 +424,15 @@ jobs:
 
           echo "===== DEB INFO ====="
 
-          dpkg-deb --info "$DEB"
+          dpkg-deb \
+            --info \
+            "$DEB"
 
           echo "===== DEB CONTENTS ====="
 
-          dpkg-deb --contents "$DEB"
+          dpkg-deb \
+            --contents \
+            "$DEB"
 
           dpkg-deb \
             --control \
