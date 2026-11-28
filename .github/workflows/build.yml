@@ -51,24 +51,50 @@ jobs:
           command -v dm.pl
           perl -c "$DM_PL"
 
-      - name: Install iPhoneOS SDK
+      - name: Install iPhoneOS 16.5 SDK
         shell: bash
         run: |
           set -euo pipefail
+
+          mkdir -p "$THEOS/sdks"
+
+          # Use the SDK bundled in the repository when it exists.
           SDK_SRC="${{ github.workspace }}/SDK/iPhoneOS16.5.sdk"
           if [ -d "$SDK_SRC" ]; then
-            mkdir -p "$THEOS/sdks"
+            echo "Using repository SDK: $SDK_SRC"
             rm -rf "$THEOS/sdks/iPhoneOS16.5.sdk"
             cp -R "$SDK_SRC" "$THEOS/sdks/iPhoneOS16.5.sdk"
           fi
 
+          # CI repositories normally do not store the ~16 MB SDK. In that case
+          # download the patched iPhoneOS16.5 SDK from theos/sdks.
           if [ ! -d "$THEOS/sdks/iPhoneOS16.5.sdk" ]; then
-            echo "iPhoneOS16.5.sdk not found in repository."
+            echo "Repository SDK not found; downloading iPhoneOS16.5.sdk..."
+            SDK_URL="https://github.com/theos/sdks/releases/download/master-146e41f/iPhoneOS16.5.sdk.tar.xz"
+            curl -fL --retry 3 --retry-all-errors               "$SDK_URL"               -o "$RUNNER_TEMP/iPhoneOS16.5.sdk.tar.xz"
+
+            tar -xJf "$RUNNER_TEMP/iPhoneOS16.5.sdk.tar.xz" -C "$THEOS/sdks"
+            rm -f "$RUNNER_TEMP/iPhoneOS16.5.sdk.tar.xz"
+          fi
+
+          if [ ! -d "$THEOS/sdks/iPhoneOS16.5.sdk" ]; then
+            echo "ERROR: iPhoneOS16.5.sdk installation failed."
+            echo "Contents of $THEOS/sdks:"
+            ls -lah "$THEOS/sdks"
             exit 1
           fi
 
-          xcrun --sdk iphoneos --show-sdk-path
+          echo "===== THEOS SDK ====="
+          ls -ld "$THEOS/sdks/iPhoneOS16.5.sdk"
+          test -f "$THEOS/sdks/iPhoneOS16.5.sdk/SDKSettings.plist"
+
+      - name: Verify Theos SDK
+        shell: bash
+        run: |
+          set -euo pipefail
           test -d "$THEOS/sdks/iPhoneOS16.5.sdk"
+          test -f "$THEOS/sdks/iPhoneOS16.5.sdk/SDKSettings.plist"
+          echo "Using: $THEOS/sdks/iPhoneOS16.5.sdk"
 
       - name: Show source tree
         shell: bash
