@@ -1,0 +1,28 @@
+name: Build AppData DPI
+on: {workflow_dispatch: {}}
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Theos
+        run: git clone --depth 1 https://github.com/theos/theos.git "$HOME/theos" && git clone --depth 1 https://github.com/theos/sdks.git "$HOME/theos/sdks"
+      - name: Build
+        env: {THEOS: /Users/runner/theos}
+        run: |
+          cd DPIAppData
+          make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide
+          cd Prefs
+          make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide
+      - name: Merge
+        run: |
+          set -e
+          rm -rf work out; mkdir -p work/DEBIAN work/payload out
+          dpkg-deb -x DPIAppData/packages/*.deb work/payload
+          dpkg-deb -x DPIAppData/Prefs/packages/*.deb work/payload
+          dpkg-deb -e DPIAppData/packages/*.deb work/DEBIAN
+          sed -i.bak 's/^Package:.*/Package: com.trantu2641.appdata-dpi/' work/DEBIAN/control
+          rm -f work/DEBIAN/control.bak
+          dpkg-deb -b -Zxz work out/AppData-DPI-roothide.deb
+      - uses: actions/upload-artifact@v4
+        with: {name: AppData-DPI-roothide, path: out/AppData-DPI-roothide.deb}
