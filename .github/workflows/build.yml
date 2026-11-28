@@ -18,67 +18,213 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+
           rm -rf "$HOME/theos"
-          git clone --depth 1 https://github.com/roothide/theos.git "$HOME/theos"
+
+          git clone --depth 1 \
+            https://github.com/roothide/theos.git \
+            "$HOME/theos"
+
           echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
           echo "$HOME/theos/bin" >> "$GITHUB_PATH"
 
-      - name: Install iOS SDK
+      - name: Install SDK
         shell: bash
         run: |
           set -euo pipefail
+
           mkdir -p "$HOME/theos/sdks"
+
           if [ ! -d "$HOME/theos/sdks/iPhoneOS16.5.sdk" ]; then
             rm -rf "$RUNNER_TEMP/theos-sdks"
-            git clone --depth 1 https://github.com/theos/sdks.git "$RUNNER_TEMP/theos-sdks"
-            SDK="$(find "$RUNNER_TEMP/theos-sdks" -maxdepth 1 -type d -name 'iPhoneOS16.5.sdk' -print -quit)"
-            test -n "$SDK"
+
+            git clone --depth 1 \
+              https://github.com/theos/sdks.git \
+              "$RUNNER_TEMP/theos-sdks"
+
+            SDK="$RUNNER_TEMP/theos-sdks/iPhoneOS16.5.sdk"
+
+            if [ ! -d "$SDK" ]; then
+              echo "iPhoneOS16.5.sdk not found"
+              find "$RUNNER_TEMP/theos-sdks" \
+                -maxdepth 2 \
+                -name "iPhoneOS*.sdk" \
+                -print
+              exit 1
+            fi
+
             cp -R "$SDK" "$HOME/theos/sdks/"
           fi
-          test -f "$HOME/theos/makefiles/common.mk"
-          test -d "$HOME/theos/vendor/mod/roothide" || test -d "$HOME/theos/mod/roothide"
 
-      - name: Build tweak
+          echo "SDK:"
+          ls -ld "$HOME/theos/sdks/iPhoneOS16.5.sdk"
+
+      - name: Check Theos
         shell: bash
         run: |
           set -euo pipefail
+
+          test -f "$THEOS/makefiles/common.mk"
+
+          if [ -d "$THEOS/vendor/mod/roothide" ]; then
+            echo "RootHide package scheme: OK"
+          elif [ -d "$THEOS/mod/roothide" ]; then
+            echo "RootHide package scheme: OK"
+          else
+            echo "ERROR: roothide package scheme missing"
+            find "$THEOS" -maxdepth 5 -type d -name roothide -print
+            exit 1
+          fi
+
+      - name: Compile AppData DPI dylib
+        shell: bash
+        run: |
+          set -euo pipefail
+
           cd DPIAppData
-          make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide
 
-      - name: Build preferences
+          make clean || true
+
+          make \
+            FINALPACKAGE=1 \
+            THEOS_PACKAGE_SCHEME=roothide \
+            TARGET=iphone:clang:16.5:16.0 \
+            ARCHS="arm64 arm64e"
+
+          echo "=== Build output ==="
+          find . -type f \
+            \( -name "*.dylib" -o -name "*.o" \) \
+            -print
+
+      - name: Build Preferences bundle
         shell: bash
         run: |
           set -euo pipefail
+
           cd DPIAppData/Prefs
-          make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide
 
-      - name: Merge DEB
+          make clean || true
+
+          make \
+            FINALPACKAGE=1 \
+            THEOS_PACKAGE_SCHEME=roothide \
+            TARGET=iphone:clang:16.5:16.0 \
+            ARCHS="arm64 arm64e"
+
+          echo "=== Preferences output ==="
+          find . -type f \
+            \( -name "AppDataDPIPrefs" -o -name "*.bundle" \) \
+            -print
+
+      - name: Find compiled files
         shell: bash
         run: |
           set -euo pipefail
-          rm -rf "$RUNNER_TEMP/pkg"
-          mkdir -p "$RUNNER_TEMP/pkg/DEBIAN" "$RUNNER_TEMP/pkg/payload"
 
-          TWEAK_DEB="$(find DPIAppData/packages -maxdepth 1 -name '*.deb' -print -quit)"
-          PREFS_DEB="$(find DPIAppData/Prefs/packages -maxdepth 1 -name '*.deb' -print -quit)"
-          test -n "$TWEAK_DEB"
-          test -n "$PREFS_DEB"
+          echo "=== All dylibs ==="
+          find DPIAppData -type f -name "*.dylib" -print
 
-          dpkg-deb -x "$TWEAK_DEB" "$RUNNER_TEMP/pkg/payload"
-          dpkg-deb -x "$PREFS_DEB" "$RUNNER_TEMP/pkg/payload"
-          dpkg-deb -e "$TWEAK_DEB" "$RUNNER_TEMP/pkg/DEBIAN"
+          echo "=== All preference binaries ==="
+          find DPIAppData/Prefs -type f \
+            \( -name "AppDataDPIPrefs" -o -name "*.bundle" \) \
+            -print
 
-          sed -i.bak 's/^Package:.*/Package: com.trantu2641.appdata-dpi/' "$RUNNER_TEMP/pkg/DEBIAN/control"
-          sed -i.bak 's/^Name:.*/Name: AppData DPI/' "$RUNNER_TEMP/pkg/DEBIAN/control"
-          sed -i.bak 's/^Version:.*/Version: 1.0.0/' "$RUNNER_TEMP/pkg/DEBIAN/control"
-          rm -f "$RUNNER_TEMP/pkg/DEBIAN/control.bak"
+      - name: Verify architectures
+        shell: bash
+        run: |
+          set -euo pipefail
 
-          mkdir -p out
-          dpkg-deb -b -Zxz "$RUNNER_TEMP/pkg" out/AppData-DPI-roothide.deb
+          DYLIB="$(find DPIAppData -type f -name "*.dylib" -print -quit)"
+          PREF="$(find DPIAppData/Prefs -type f -name "AppDataDPIPrefs" -print -quit)"
 
-      - name: Upload DEB
+          test -n "$DYLIB"
+          test -n "$PREF"
+
+          echo "=== $DYLIB ==="
+          file "$DYLIB"
+          lipo -info "$DYLIB"
+
+          echo "=== $PREF ==="
+          file "$PREF"
+          lipo -info "$PREF"
+
+      - name: Create replacement files package
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          rm -rf out
+          mkdir -p out/replace/Library/MobileSubstrate/DynamicLibraries
+          mkdir -p out/replace/Library/PreferenceBundles/AppDataDPIPrefs.bundle
+
+          DYLIB="$(find DPIAppData -type f -name "*.dylib" -print -quit)"
+          PREF="$(find DPIAppData/Prefs -type f -name "AppDataDPIPrefs" -print -quit)"
+
+          test -n "$DYLIB"
+          test -n "$PREF"
+
+          cp "$DYLIB" \
+            out/replace/Library/MobileSubstrate/DynamicLibraries/AppData.dylib
+
+          cp "$PREF" \
+            out/replace/Library/PreferenceBundles/AppDataDPIPrefs.bundle/AppDataPrefs
+
+          cp DPIAppData/AppDataDPI.plist \
+            out/replace/Library/MobileSubstrate/DynamicLibraries/AppData.plist
+
+          cat > out/replace/DEBIAN-control <<'EOF'
+          Package: com.trantu2641.appdata-dpi-replacement
+          Name: AppData DPI Replacement
+          Version: 1.0.0
+          Architecture: iphoneos-arm64e
+          Description: Replacement binaries for AppData DPI
+          Maintainer: trantu2641
+          Section: Tweaks
+          Priority: optional
+          EOF
+
+          mkdir -p out/replace/DEBIAN
+          mv out/replace/DEBIAN-control \
+             out/replace/DEBIAN/control
+
+          dpkg-deb \
+            --build \
+            --root-owner-group \
+            out/replace \
+            out/AppData-DPI-Replacement.deb
+
+      - name: Create raw replacement ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          cd out
+
+          mkdir -p replacement-files
+
+          cp replace/Library/MobileSubstrate/DynamicLibraries/AppData.dylib \
+            replacement-files/
+
+          cp replace/Library/MobileSubstrate/DynamicLibraries/AppData.plist \
+            replacement-files/
+
+          cp replace/Library/PreferenceBundles/AppDataDPIPrefs.bundle/AppDataPrefs \
+            replacement-files/
+
+          zip -r \
+            AppData-DPI-Replacement-Files.zip \
+            replacement-files
+
+      - name: Upload replacement DEB
         uses: actions/upload-artifact@v4
         with:
-          name: AppData-DPI-roothide
-          path: out/AppData-DPI-roothide.deb
+          name: AppData-DPI-Replacement
+          path: out/AppData-DPI-Replacement.deb
+          if-no-files-found: error
+
+      - name: Upload raw replacement files
+        uses: actions/upload-artifact@v4
+        with:
+          name: AppData-DPI-Replacement-Files
+          path: out/AppData-DPI-Replacement-Files.zip
           if-no-files-found: error
