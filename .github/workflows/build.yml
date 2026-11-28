@@ -45,10 +45,13 @@ jobs:
           DM_PL="$THEOS/vendor/dm.pl/dm.pl"
           test -f "$DM_PL"
           chmod +x "$DM_PL"
+
           mkdir -p "$THEOS/bin"
           ln -sf "$DM_PL" "$THEOS/bin/dm.pl"
+
           export PATH="$THEOS/bin:$PATH"
           echo "$THEOS/bin" >> "$GITHUB_PATH"
+
           command -v dm.pl
           perl -c "$DM_PL"
 
@@ -56,9 +59,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+
           mkdir -p "$THEOS/sdks"
 
           SDK_SRC="$GITHUB_WORKSPACE/SDK/iPhoneOS16.5.sdk"
+
           if [ -d "$SDK_SRC" ]; then
             rm -rf "$THEOS/sdks/iPhoneOS16.5.sdk"
             cp -R "$SDK_SRC" "$THEOS/sdks/iPhoneOS16.5.sdk"
@@ -66,9 +71,12 @@ jobs:
 
           if [ ! -d "$THEOS/sdks/iPhoneOS16.5.sdk" ]; then
             SDK_URL="https://github.com/theos/sdks/releases/download/master-146e41f/iPhoneOS16.5.sdk.tar.xz"
+
             curl -fL --retry 3 --retry-all-errors "$SDK_URL" \
               -o "$RUNNER_TEMP/iPhoneOS16.5.sdk.tar.xz"
-            tar -xJf "$RUNNER_TEMP/iPhoneOS16.5.sdk.tar.xz" -C "$THEOS/sdks"
+
+            tar -xJf "$RUNNER_TEMP/iPhoneOS16.5.sdk.tar.xz" \
+              -C "$THEOS/sdks"
           fi
 
           test -f "$THEOS/sdks/iPhoneOS16.5.sdk/SDKSettings.plist"
@@ -79,8 +87,10 @@ jobs:
         run: |
           set -euo pipefail
           export PATH="$THEOS/bin:$PATH"
+
           make clean || true
           make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide
+
           test -n "$(find packages -maxdepth 1 -type f -name '*.deb' -print -quit)"
 
       - name: Build DPI preferences
@@ -89,8 +99,10 @@ jobs:
         run: |
           set -euo pipefail
           export PATH="$THEOS/bin:$PATH"
+
           make clean || true
           make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide
+
           test -n "$(find packages -maxdepth 1 -type f -name '*.deb' -print -quit)"
 
       - name: Assemble on top of original AppData 2.7.5
@@ -101,13 +113,32 @@ jobs:
           BASE="$GITHUB_WORKSPACE/vendor/AppData-2.7.5-base.deb"
           test -s "$BASE"
 
-          rm -rf "$RUNNER_TEMP/base" "$RUNNER_TEMP/dpi" "$RUNNER_TEMP/prefs" "$RUNNER_TEMP/final"
-          mkdir -p "$RUNNER_TEMP/base" "$RUNNER_TEMP/dpi" "$RUNNER_TEMP/prefs" "$RUNNER_TEMP/final"
+          rm -rf \
+            "$RUNNER_TEMP/base" \
+            "$RUNNER_TEMP/dpi" \
+            "$RUNNER_TEMP/prefs" \
+            "$RUNNER_TEMP/final"
+
+          mkdir -p \
+            "$RUNNER_TEMP/base" \
+            "$RUNNER_TEMP/dpi" \
+            "$RUNNER_TEMP/prefs" \
+            "$RUNNER_TEMP/final"
 
           dpkg-deb --extract "$BASE" "$RUNNER_TEMP/base"
 
-          DPI_DEB="$(find "$GITHUB_WORKSPACE/DPIAppData/packages" -maxdepth 1 -type f -name '*.deb' -print -quit)"
-          PREFS_DEB="$(find "$GITHUB_WORKSPACE/DPIAppData/Prefs/packages" -maxdepth 1 -type f -name '*.deb' -print -quit)"
+          DPI_DEB="$(find "$GITHUB_WORKSPACE/DPIAppData/packages" \
+            -maxdepth 1 \
+            -type f \
+            -name '*.deb' \
+            -print -quit)"
+
+          PREFS_DEB="$(find "$GITHUB_WORKSPACE/DPIAppData/Prefs/packages" \
+            -maxdepth 1 \
+            -type f \
+            -name '*.deb' \
+            -print -quit)"
+
           test -n "$DPI_DEB"
           test -n "$PREFS_DEB"
 
@@ -115,48 +146,70 @@ jobs:
           dpkg-deb --extract "$PREFS_DEB" "$RUNNER_TEMP/prefs"
 
           # Start from every file in the original AppData 2.7.5 package.
+          # This preserves the original Resources.bundle, AppDataPrefs.bundle,
+          # AppData.dylib, icons and all other original files.
           cp -a "$RUNNER_TEMP/base/." "$RUNNER_TEMP/final/"
 
           # Add the DPI runtime as a second MobileSubstrate/RootHide tweak.
           # The original AppData.dylib is intentionally preserved.
           mkdir -p "$RUNNER_TEMP/final/Library/MobileSubstrate/DynamicLibraries"
-          cp "$RUNNER_TEMP/dpi/Library/MobileSubstrate/DynamicLibraries/AppDataDPI.dylib" \
-             "$RUNNER_TEMP/final/Library/MobileSubstrate/DynamicLibraries/AppDataDPI.dylib"
-          cp "$RUNNER_TEMP/dpi/Library/MobileSubstrate/DynamicLibraries/AppDataDPI.plist" \
-             "$RUNNER_TEMP/final/Library/MobileSubstrate/DynamicLibraries/AppDataDPI.plist"
+
+          cp \
+            "$RUNNER_TEMP/dpi/Library/MobileSubstrate/DynamicLibraries/AppDataDPI.dylib" \
+            "$RUNNER_TEMP/final/Library/MobileSubstrate/DynamicLibraries/AppDataDPI.dylib"
+
+          cp \
+            "$RUNNER_TEMP/dpi/Library/MobileSubstrate/DynamicLibraries/AppDataDPI.plist" \
+            "$RUNNER_TEMP/final/Library/MobileSubstrate/DynamicLibraries/AppDataDPI.plist"
 
           # Keep the original AppDataPrefs.bundle intact.
-          # Install DPI as a separate preference bundle so the original UI
-          # and Resources.bundle are never overwritten.
-          mkdir -p "$RUNNER_TEMP/final/Library/PreferenceBundles/AppDataDPIPrefs.bundle"
-          cp "$RUNNER_TEMP/prefs/Library/PreferenceBundles/AppDataDPIPrefs.bundle/AppDataDPIPrefs" \
-             "$RUNNER_TEMP/final/Library/PreferenceBundles/AppDataDPIPrefs.bundle/AppDataDPIPrefs"
-          cp "$GITHUB_WORKSPACE/DPIAppData/Prefs/Info.plist" \
-             "$RUNNER_TEMP/final/Library/PreferenceBundles/AppDataDPIPrefs.bundle/Info.plist"
+          # Install the DPI preference bundle separately so the original
+          # AppData UI and Resources.bundle are never overwritten.
+          mkdir -p \
+            "$RUNNER_TEMP/final/Library/PreferenceBundles/AppDataDPIPrefs.bundle"
 
-          mkdir -p "$RUNNER_TEMP/final/Library/PreferenceLoader/Preferences"
-          cp "$GITHUB_WORKSPACE/DPIAppData/Prefs/AppDataDPIPrefs.plist" \
-             "$RUNNER_TEMP/final/Library/PreferenceLoader/Preferences/AppDataDPIPrefs.plist"
+          cp \
+            "$RUNNER_TEMP/prefs/Library/PreferenceBundles/AppDataDPIPrefs.bundle/AppDataDPIPrefs" \
+            "$RUNNER_TEMP/final/Library/PreferenceBundles/AppDataDPIPrefs.bundle/AppDataDPIPrefs"
 
-          chmod 755 "$RUNNER_TEMP/final/Library/MobileSubstrate/DynamicLibraries/AppDataDPI.dylib"
-          chmod 644 "$RUNNER_TEMP/final/Library/MobileSubstrate/DynamicLibraries/AppDataDPI.plist"
-          chmod 755 "$RUNNER_TEMP/final/Library/PreferenceBundles/AppDataDPIPrefs.bundle/AppDataDPIPrefs"
+          cp \
+            "$GITHUB_WORKSPACE/DPIAppData/Prefs/Info.plist" \
+            "$RUNNER_TEMP/final/Library/PreferenceBundles/AppDataDPIPrefs.bundle/Info.plist"
 
+          mkdir -p \
+            "$RUNNER_TEMP/final/Library/PreferenceLoader/Preferences"
+
+          cp \
+            "$GITHUB_WORKSPACE/DPIAppData/Prefs/AppDataDPIPrefs.plist" \
+            "$RUNNER_TEMP/final/Library/PreferenceLoader/Preferences/AppDataDPIPrefs.plist"
+
+          chmod 755 \
+            "$RUNNER_TEMP/final/Library/MobileSubstrate/DynamicLibraries/AppDataDPI.dylib"
+
+          chmod 644 \
+            "$RUNNER_TEMP/final/Library/MobileSubstrate/DynamicLibraries/AppDataDPI.plist"
+
+          chmod 755 \
+            "$RUNNER_TEMP/final/Library/PreferenceBundles/AppDataDPIPrefs.bundle/AppDataDPIPrefs"
+
+          # Recreate DEBIAN/control.
+          # IMPORTANT: use printf instead of a YAML-sensitive heredoc.
           rm -rf "$RUNNER_TEMP/final/DEBIAN"
           mkdir -p "$RUNNER_TEMP/final/DEBIAN"
-          cat > "$RUNNER_TEMP/final/DEBIAN/control" <<'CONTROL'
-Package: com.trantu2641.appdata-dpi
-Name: AppData 2.7.5 + DPI RootHide
-Version: 2.7.5-dpi3
-Architecture: iphoneos-arm64e
-Description: AppData 2.7.5 with per-app DPI control for RootHide
-Section: Tweaks
-Priority: optional
-Maintainer: trantu2641
-Author: trantu2641
-Depends: firmware (>= 16.0), mobilesubstrate, preferenceloader
-Pre-Depends: rootless-compat (>= 0.9)
-CONTROL
+
+          printf '%s\n' \
+            'Package: com.trantu2641.appdata-dpi' \
+            'Name: AppData 2.7.5 + DPI RootHide' \
+            'Version: 2.7.5-dpi3' \
+            'Architecture: iphoneos-arm64e' \
+            'Description: AppData 2.7.5 with per-app DPI control for RootHide' \
+            'Section: Tweaks' \
+            'Priority: optional' \
+            'Maintainer: trantu2641' \
+            'Author: trantu2641' \
+            'Depends: firmware (>= 16.0), mobilesubstrate, preferenceloader' \
+            'Pre-Depends: rootless-compat (>= 0.9)' \
+            > "$RUNNER_TEMP/final/DEBIAN/control"
 
           dpkg-deb --build --root-owner-group \
             "$RUNNER_TEMP/final" \
@@ -166,43 +219,78 @@ CONTROL
         shell: bash
         run: |
           set -euo pipefail
+
           DEB="$GITHUB_WORKSPACE/AppData-DPI-RootHide.deb"
           TEST="$RUNNER_TEMP/validate"
+
           rm -rf "$TEST"
           mkdir -p "$TEST/data" "$TEST/control"
 
           dpkg-deb --extract "$DEB" "$TEST/data"
           dpkg-deb --control "$DEB" "$TEST/control"
 
-          test -s "$TEST/data/Library/MobileSubstrate/DynamicLibraries/AppData.dylib"
-          test -s "$TEST/data/Library/MobileSubstrate/DynamicLibraries/AppDataDPI.dylib"
-          test -s "$TEST/data/Library/MobileSubstrate/DynamicLibraries/AppData.plist"
-          test -s "$TEST/data/Library/MobileSubstrate/DynamicLibraries/AppDataDPI.plist"
+          # Original AppData runtime must still exist.
+          test -s \
+            "$TEST/data/Library/MobileSubstrate/DynamicLibraries/AppData.dylib"
 
-          test -s "$TEST/data/Library/Application Support/AppData/Resources.bundle/AppDataIcon@2x.png"
-          test -s "$TEST/data/Library/PreferenceBundles/AppDataPrefs.bundle/AppDataPrefs"
-          test -s "$TEST/data/Library/PreferenceBundles/AppDataPrefs.bundle/AppData@2x.png"
+          test -s \
+            "$TEST/data/Library/MobileSubstrate/DynamicLibraries/AppData.plist"
 
-          test -s "$TEST/data/Library/PreferenceBundles/AppDataDPIPrefs.bundle/AppDataDPIPrefs"
-          test -s "$TEST/data/Library/PreferenceBundles/AppDataDPIPrefs.bundle/Info.plist"
-          test -s "$TEST/data/Library/PreferenceLoader/Preferences/AppDataDPIPrefs.plist"
+          # New DPI runtime must exist.
+          test -s \
+            "$TEST/data/Library/MobileSubstrate/DynamicLibraries/AppDataDPI.dylib"
 
-          plutil -lint "$TEST/data/Library/PreferenceBundles/AppDataPrefs.bundle/Info.plist"
-          plutil -lint "$TEST/data/Library/PreferenceBundles/AppDataDPIPrefs.bundle/Info.plist"
-          plutil -lint "$TEST/data/Library/PreferenceLoader/Preferences/AppDataPrefs.plist"
-          plutil -lint "$TEST/data/Library/PreferenceLoader/Preferences/AppDataDPIPrefs.plist"
+          test -s \
+            "$TEST/data/Library/MobileSubstrate/DynamicLibraries/AppDataDPI.plist"
+
+          # Original AppData resources/UI must still exist.
+          test -s \
+            "$TEST/data/Library/Application Support/AppData/Resources.bundle/AppDataIcon@2x.png"
+
+          test -s \
+            "$TEST/data/Library/PreferenceBundles/AppDataPrefs.bundle/AppDataPrefs"
+
+          test -s \
+            "$TEST/data/Library/PreferenceBundles/AppDataPrefs.bundle/AppData@2x.png"
+
+          # New DPI preferences must exist.
+          test -s \
+            "$TEST/data/Library/PreferenceBundles/AppDataDPIPrefs.bundle/AppDataDPIPrefs"
+
+          test -s \
+            "$TEST/data/Library/PreferenceBundles/AppDataDPIPrefs.bundle/Info.plist"
+
+          test -s \
+            "$TEST/data/Library/PreferenceLoader/Preferences/AppDataDPIPrefs.plist"
+
+          # Validate plist syntax.
+          plutil -lint \
+            "$TEST/data/Library/PreferenceBundles/AppDataPrefs.bundle/Info.plist"
+
+          plutil -lint \
+            "$TEST/data/Library/PreferenceBundles/AppDataDPIPrefs.bundle/Info.plist"
+
+          plutil -lint \
+            "$TEST/data/Library/PreferenceLoader/Preferences/AppDataPrefs.plist"
+
+          plutil -lint \
+            "$TEST/data/Library/PreferenceLoader/Preferences/AppDataDPIPrefs.plist"
 
           echo "===== APPDATA ORIGINAL ====="
-          xcrun lipo -info "$TEST/data/Library/MobileSubstrate/DynamicLibraries/AppData.dylib"
+          xcrun lipo -info \
+            "$TEST/data/Library/MobileSubstrate/DynamicLibraries/AppData.dylib"
 
           echo "===== DPI ====="
-          xcrun lipo -info "$TEST/data/Library/MobileSubstrate/DynamicLibraries/AppDataDPI.dylib"
+          xcrun lipo -info \
+            "$TEST/data/Library/MobileSubstrate/DynamicLibraries/AppDataDPI.dylib"
 
           echo "===== CONTENTS ====="
           dpkg-deb --contents "$DEB"
 
           echo "===== SIZE ====="
           ls -lh "$DEB"
+
+          # Make sure this is not an accidentally tiny/minimal package.
           test "$(stat -f%z "$DEB")" -gt 1000000
 
       - name: Upload DEB
