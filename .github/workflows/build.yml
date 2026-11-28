@@ -207,7 +207,7 @@ jobs:
       # ==========================================================
       # 6. Verify RootHide package scheme
       # ==========================================================
-            - name: Verify RootHide package scheme
+      - name: Verify RootHide package scheme
         shell: bash
         run: |
           set -euo pipefail
