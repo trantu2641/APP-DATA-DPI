@@ -226,7 +226,6 @@ jobs:
           set -euo pipefail
 
           export THEOS="$HOME/theos"
-          export PATH="$HOME/.brew/bin:$HOME/homebrew/bin:$PATH"
 
           cd DPIAppData
 
@@ -239,6 +238,23 @@ jobs:
             TARGET=iphone:clang:16.5:16.0 \
             ARCHS="arm64 arm64e"
 
+      - name: Build AppData DPI Preferences
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          export THEOS="$HOME/theos"
+
+          cd DPIAppData/Prefs
+
+          make clean || true
+
+          make \
+            package \
+            FINALPACKAGE=1 \
+            THEOS_PACKAGE_SCHEME=roothide \
+            TARGET=iphone:clang:16.5:16.0 \
+            ARCHS="arm64 arm64e"
 
       # ==========================================================
       # BUILD PREFERENCES
