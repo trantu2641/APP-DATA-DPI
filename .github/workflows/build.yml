@@ -29,18 +29,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-
-          brew update
           brew install ldid xz dpkg
-
-          echo "ldid:"
-          ldid -V || true
-
-          echo "clang:"
           xcrun --sdk iphoneos clang --version
-
-          echo "dpkg-deb:"
-          command -v dpkg-deb
           dpkg-deb --version
 
       - name: Install RootHide Theos
@@ -50,123 +40,39 @@ jobs:
 
           rm -rf "$THEOS"
 
-          git clone --depth 1 --recurse-submodules \
-            https://github.com/roothide/theos.git "$THEOS"
+          git clone --depth 1 --recurse-submodules             https://github.com/roothide/theos.git "$THEOS"
 
           DM_PL="$THEOS/vendor/dm.pl/dm.pl"
-
-          if [ ! -f "$DM_PL" ]; then
-            echo "ERROR: dm.pl not found at:"
-            echo "$DM_PL"
-            echo ""
-            echo "Searching for dm.pl:"
-            find "$THEOS/vendor" -maxdepth 5 -type f -name 'dm.pl' -print || true
-            exit 1
-          fi
+          test -f "$DM_PL"
 
           chmod +x "$DM_PL"
-
           mkdir -p "$THEOS/bin"
           ln -sf "$DM_PL" "$THEOS/bin/dm.pl"
 
           echo "$THEOS/bin" >> "$GITHUB_PATH"
-          export PATH="$THEOS/bin:$PATH"
-
-          echo "========================================"
-          echo "RootHide Theos"
-          echo "========================================"
-
-          git -C "$THEOS" rev-parse --short HEAD
-
-          echo ""
-          echo "dm.pl:"
-          ls -l "$DM_PL"
-          command -v dm.pl
-
-          echo ""
-          echo "RootHide module:"
-          find "$THEOS/vendor/mod/roothide" -maxdepth 2 -type f -print
 
           test -f "$THEOS/makefiles/common.mk"
-          test -d "$THEOS/vendor/mod/roothide"
           test -f "$THEOS/vendor/mod/roothide/package.mk"
 
-          echo ""
-          echo "RootHide Theos and dm.pl are ready."
+          command -v dm.pl
 
       - name: Install iPhoneOS SDK
         shell: bash
         run: |
           set -euo pipefail
 
-          SDK="$THEOS/sdks/iPhoneOS${SDK_VERSION}.sdk"
           TMP_SDK="$RUNNER_TEMP/theos-sdks"
 
-          rm -rf "$TMP_SDK"
+          git clone --depth 1 --branch master             https://github.com/theos/sdks.git "$TMP_SDK"
 
-          git clone --depth 1 \
-            --branch master \
-            https://github.com/theos/sdks.git \
-            "$TMP_SDK"
+          test -d "$TMP_SDK/iPhoneOS${SDK_VERSION}.sdk"
 
-          if [ ! -d "$TMP_SDK/iPhoneOS${SDK_VERSION}.sdk" ]; then
-            echo "ERROR: iPhoneOS${SDK_VERSION}.sdk not found."
-            find "$TMP_SDK" -maxdepth 2 -type d -name 'iPhoneOS*.sdk' -print
-            exit 1
-          fi
-
-          rm -rf "$SDK"
           mkdir -p "$THEOS/sdks"
+          rm -rf "$THEOS/sdks/iPhoneOS${SDK_VERSION}.sdk"
 
-          cp -R "$TMP_SDK/iPhoneOS${SDK_VERSION}.sdk" "$SDK"
+          cp -R             "$TMP_SDK/iPhoneOS${SDK_VERSION}.sdk"             "$THEOS/sdks/iPhoneOS${SDK_VERSION}.sdk"
 
-          test -d "$SDK"
-          test -f "$SDK/SDKSettings.plist"
-
-          echo "Installed SDK:"
-          echo "$SDK"
-          du -sh "$SDK"
-
-      - name: Verify RootHide Theos and dm.pl
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          echo "========================================"
-          echo "Checking RootHide Theos"
-          echo "========================================"
-
-          ROOTHIDE_DIR="$THEOS/vendor/mod/roothide"
-          DM_PL="$THEOS/vendor/dm.pl/dm.pl"
-
-          test -d "$ROOTHIDE_DIR"
-          test -f "$ROOTHIDE_DIR/package.mk"
-          test -f "$DM_PL"
-
-          chmod +x "$DM_PL"
-
-          mkdir -p "$THEOS/bin"
-          ln -sf "$DM_PL" "$THEOS/bin/dm.pl"
-
-          echo "$THEOS/bin" >> "$GITHUB_PATH"
-          export PATH="$THEOS/bin:$PATH"
-
-          echo "RootHide module:"
-          find "$ROOTHIDE_DIR" -maxdepth 2 -type f -print
-
-          echo ""
-          echo "dm.pl:"
-          ls -l "$DM_PL"
-          command -v dm.pl
-
-          echo ""
-          echo "RootHide Theos remote:"
-          git -C "$THEOS" remote -v
-
-          echo ""
-          echo "RootHide Theos and dm.pl are ready."
-
-      - name: Build AppDataDPI tweak
+      - name: Build AppData DPI tweak
         shell: bash
         working-directory: DPIAppData
         run: |
@@ -174,25 +80,11 @@ jobs:
 
           export PATH="$THEOS/bin:$PATH"
 
-          chmod +x "$THEOS/vendor/dm.pl/dm.pl"
-          command -v dm.pl
-
-          rm -rf .theos packages
           make clean || true
 
-          make package \
-            FINALPACKAGE=1 \
-            THEOS_PACKAGE_SCHEME=roothide \
-            TARGET="$TARGET" \
-            ARCHS="arm64 arm64e" \
-            GO_EASY_ON_ME=1
+          make package             FINALPACKAGE=1             THEOS_PACKAGE_SCHEME=roothide             TARGET="$TARGET"             ARCHS="arm64 arm64e"             GO_EASY_ON_ME=1
 
-          echo "Main package output:"
-          find . -maxdepth 5 -type f \
-            \( -name '*.deb' -o -name 'AppDataDPI.dylib' -o -name 'AppDataDPI.plist' \) \
-            -print
-
-      - name: Build AppDataDPIPrefs bundle
+      - name: Build AppData DPI Preferences
         shell: bash
         working-directory: DPIAppData/Prefs
         run: |
@@ -200,195 +92,96 @@ jobs:
 
           export PATH="$THEOS/bin:$PATH"
 
-          chmod +x "$THEOS/vendor/dm.pl/dm.pl"
-          command -v dm.pl
-
-          rm -rf .theos packages
           make clean || true
 
-          make package \
-            FINALPACKAGE=1 \
-            THEOS_PACKAGE_SCHEME=roothide \
-            TARGET="$TARGET" \
-            ARCHS="arm64 arm64e" \
-            GO_EASY_ON_ME=1
+          make package             FINALPACKAGE=1             THEOS_PACKAGE_SCHEME=roothide             TARGET="$TARGET"             ARCHS="arm64 arm64e"             GO_EASY_ON_ME=1
 
-          echo "Preferences package output:"
-          find . -maxdepth 5 -type f \
-            \( -name '*.deb' -o -name 'AppDataDPIPrefs' -o -name 'Info.plist' \) \
-            -print
-
-      - name: Collect built files
+      - name: Assemble final DEB
         shell: bash
         run: |
           set -euo pipefail
 
-          OUT="$GITHUB_WORKSPACE/out"
+          ROOT="$GITHUB_WORKSPACE"
+          OUT="$ROOT/out"
           PKG="$OUT/pkg"
 
           rm -rf "$OUT"
+          mkdir -p             "$PKG/DEBIAN"             "$PKG/Library/MobileSubstrate/DynamicLibraries"             "$PKG/Library/PreferenceBundles/AppDataPrefs.bundle"             "$PKG/Library/PreferenceLoader/Preferences"
 
-          mkdir -p \
-            "$PKG/DEBIAN" \
-            "$PKG/Library/MobileSubstrate/DynamicLibraries" \
-            "$PKG/Library/PreferenceBundles/AppDataPrefs.bundle" \
-            "$PKG/Library/PreferenceLoader/Preferences"
-
-          copy_required() {
-            local file="$1"
-            local dest="$2"
-
-            if [ ! -f "$file" ]; then
-              echo "ERROR: Required file not found:"
-              echo "$file"
-              echo ""
-              echo "Available files:"
-              find "$GITHUB_WORKSPACE/DPIAppData" -type f -print
-              exit 1
-            fi
-
-            cp "$file" "$dest"
+          find_file() {
+            find "$1" -type f -name "$2"               -not -path '*/.theos/*'               -print -quit
           }
 
-          MAIN_DYLIB="$(find "$GITHUB_WORKSPACE/DPIAppData" \
-            -type f -name 'AppDataDPI.dylib' -print -quit)"
+          MAIN_DYLIB="$(find_file "$ROOT/DPIAppData" 'AppDataDPI.dylib')"
+          MAIN_PLIST="$(find_file "$ROOT/DPIAppData" 'AppDataDPI.plist')"
+          PREFS_BINARY="$(find_file "$ROOT/DPIAppData/Prefs" 'AppDataDPIPrefs')"
 
-          MAIN_PLIST="$(find "$GITHUB_WORKSPACE/DPIAppData" \
-            -type f -name 'AppDataDPI.plist' -print -quit)"
+          test -f "$MAIN_DYLIB"
+          test -f "$MAIN_PLIST"
+          test -f "$PREFS_BINARY"
 
-          PREFS_BINARY="$(find "$GITHUB_WORKSPACE/DPIAppData/Prefs" \
-            -type f -name 'AppDataDPIPrefs' -print -quit)"
+          install -m 0644             "$MAIN_DYLIB"             "$PKG/Library/MobileSubstrate/DynamicLibraries/AppData.dylib"
 
-          PREFS_INFO="$(find "$GITHUB_WORKSPACE/DPIAppData/Prefs" \
-            -type f -name 'Info.plist' -print -quit)"
+          install -m 0644             "$MAIN_PLIST"             "$PKG/Library/MobileSubstrate/DynamicLibraries/AppData.plist"
 
-          copy_required "$MAIN_DYLIB" \
-            "$PKG/Library/MobileSubstrate/DynamicLibraries/AppData.dylib"
+          install -m 0755             "$PREFS_BINARY"             "$PKG/Library/PreferenceBundles/AppDataPrefs.bundle/AppDataDPIPrefs"
 
-          copy_required "$MAIN_PLIST" \
-            "$PKG/Library/MobileSubstrate/DynamicLibraries/AppData.plist"
+          # IMPORTANT:
+          # Never take an Info.plist from DerivedData/dSYM.
+          # This is the actual PreferenceBundle metadata.
+          cat > "$PKG/Library/PreferenceBundles/AppDataPrefs.bundle/Info.plist" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+           "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+              <key>CFBundleDevelopmentRegion</key>
+              <string>vi</string>
+              <key>CFBundleExecutable</key>
+              <string>AppDataDPIPrefs</string>
+              <key>CFBundleIdentifier</key>
+              <string>com.trantu2641.AppDataDPIPrefs</string>
+              <key>CFBundleInfoDictionaryVersion</key>
+              <string>6.0</string>
+              <key>CFBundleName</key>
+              <string>AppDataPrefs</string>
+              <key>CFBundlePackageType</key>
+              <string>BNDL</string>
+              <key>CFBundleShortVersionString</key>
+              <string>1.0</string>
+              <key>CFBundleVersion</key>
+              <string>1</string>
+              <key>MinimumOSVersion</key>
+              <string>16.0</string>
+              <key>NSPrincipalClass</key>
+              <string>ADDPIPreferencesController</string>
+          </dict>
+          </plist>
+          PLIST
 
-          copy_required "$PREFS_BINARY" \
-            "$PKG/Library/PreferenceBundles/AppDataPrefs.bundle/AppDataDPIPrefs"
+          cp             "$ROOT/DPIAppData/Prefs/AppDataPrefs.plist"             "$PKG/Library/PreferenceLoader/Preferences/AppDataPrefs.plist"
 
-          copy_required "$PREFS_INFO" \
-            "$PKG/Library/PreferenceBundles/AppDataPrefs.bundle/Info.plist"
-
-          # PreferenceLoader entry.
-          # Prefer the project's own plist if present.
-          PREFS_PLIST=""
-
-          if [ -f "$GITHUB_WORKSPACE/DPIAppData/Prefs/AppDataPrefs.plist" ]; then
-            PREFS_PLIST="$GITHUB_WORKSPACE/DPIAppData/Prefs/AppDataPrefs.plist"
-          elif [ -f "$GITHUB_WORKSPACE/DPIAppData/Prefs/AppDataDPIPrefs.plist" ]; then
-            PREFS_PLIST="$GITHUB_WORKSPACE/DPIAppData/Prefs/AppDataDPIPrefs.plist"
-          fi
-
-          if [ -n "$PREFS_PLIST" ]; then
-            cp "$PREFS_PLIST" \
-              "$PKG/Library/PreferenceLoader/Preferences/AppDataPrefs.plist"
-            echo "Using project PreferenceLoader plist:"
-            echo "$PREFS_PLIST"
-          else
-            # AppDataPrefs.plist is part of the PreferenceLoader registration,
-            # not the PreferenceBundle itself. If the source project does not
-            # contain one, create a minimal registration for this bundle.
-            cat > "$PKG/Library/PreferenceLoader/Preferences/AppDataPrefs.plist" <<'EOF'
-          {
-              "entry" = {
-                  "bundle" = "AppDataPrefs";
-              };
-          }
-          EOF
-
-            echo "WARNING: Project has no PreferenceLoader plist."
-            echo "Created fallback AppDataPrefs.plist."
-          fi
-
-          echo ""
-          echo "Collected package files:"
-          find "$PKG" -type f -print
-
-          echo ""
-          echo "File sizes:"
-          du -h \
-            "$PKG/Library/MobileSubstrate/DynamicLibraries/AppData.dylib" \
-            "$PKG/Library/MobileSubstrate/DynamicLibraries/AppData.plist" \
-            "$PKG/Library/PreferenceBundles/AppDataPrefs.bundle/AppDataDPIPrefs" \
-            "$PKG/Library/PreferenceBundles/AppDataPrefs.bundle/Info.plist" \
-            "$PKG/Library/PreferenceLoader/Preferences/AppDataPrefs.plist"
-
-          echo ""
-          echo "PreferenceLoader plist:"
-          cat "$PKG/Library/PreferenceLoader/Preferences/AppDataPrefs.plist"
-
-      - name: Create final AppData DPI DEB
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          OUT="$GITHUB_WORKSPACE/out"
-          PKG="$OUT/pkg"
-
-          VERSION="2.7.5-dpi1"
-          PACKAGE_NAME="com.jtisvn.appdata-dpi"
-          DEB="$OUT/AppData-DPI-RootHide.deb"
-
-          echo "========================================"
-          echo "Creating Debian package"
-          echo "========================================"
-
-          if ! command -v dpkg-deb >/dev/null 2>&1; then
-            echo "ERROR: dpkg-deb is not installed."
-            exit 1
-          fi
-
-          rm -rf "$PKG/DEBIAN"
-          mkdir -p "$PKG/DEBIAN"
-
-          cat > "$PKG/DEBIAN/control" <<EOF
-          Package: $PACKAGE_NAME
-          Name: AppData DPI
-          Version: $VERSION
-          Architecture: iphoneos-arm64
-          Description: AppData DPI per-app scaling for iOS 16.0+
-          Maintainer: AppData DPI
+          cat > "$PKG/DEBIAN/control" <<'CONTROL'
+          Package: com.trantu2641.appdata-dpi
+          Name: AppData DPI RootHide
+          Version: 2.7.5-dpi2
+          Architecture: iphoneos-arm64e
+          Description: Per-application DPI control for iOS 16+
+          Maintainer: trantu2641
+          Author: trantu2641
           Section: Tweaks
-          Depends: firmware (>= 16.0)
-          EOF
+          Depends: firmware (>= 16.0), mobilesubstrate, preferenceloader
+          Pre-Depends: rootless-compat (>= 0.9)
+          CONTROL
 
-          cat > "$PKG/DEBIAN/postinst" <<'EOF'
+          cat > "$PKG/DEBIAN/postinst" <<'POSTINST'
           #!/bin/sh
           exit 0
-          EOF
+          POSTINST
 
           chmod 0755 "$PKG/DEBIAN/postinst"
 
-          rm -f "$DEB"
-
-          echo "Package control:"
-          cat "$PKG/DEBIAN/control"
-
-          echo ""
-          echo "Building with dpkg-deb..."
-
-          dpkg-deb --build \
-            --root-owner-group \
-            "$PKG" \
-            "$DEB"
-
-          echo ""
-          echo "Final package:"
-          ls -lh "$DEB"
-
-          FILE_SIZE="$(stat -f%z "$DEB")"
-
-          if [ "$FILE_SIZE" -lt 1000 ]; then
-            echo "ERROR: DEB is suspiciously small: ${FILE_SIZE} bytes"
-            exit 1
-          fi
-
-          echo "DEB size: ${FILE_SIZE} bytes"
+          dpkg-deb             --build             --root-owner-group             "$PKG"             "$OUT/AppData-DPI-RootHide.deb"
 
       - name: Validate DEB
         shell: bash
@@ -401,42 +194,37 @@ jobs:
           rm -rf "$TEST"
           mkdir -p "$TEST/control" "$TEST/data"
 
-          echo "========================================"
-          echo "Validating DEB"
-          echo "========================================"
-
           dpkg-deb --info "$DEB"
           dpkg-deb --contents "$DEB"
 
           dpkg-deb --control "$DEB" "$TEST/control"
           dpkg-deb --extract "$DEB" "$TEST/data"
 
-          echo ""
-          echo "CONTROL:"
-          cat "$TEST/control/control"
+          INFO="$TEST/data/Library/PreferenceBundles/AppDataPrefs.bundle/Info.plist"
 
-          echo ""
-          echo "DATA:"
-          find "$TEST/data" -type f -print
+          test -f             "$TEST/data/Library/MobileSubstrate/DynamicLibraries/AppData.dylib"
 
-          test -f "$TEST/control/control"
+          test -f             "$TEST/data/Library/MobileSubstrate/DynamicLibraries/AppData.plist"
 
-          test -f \
-            "$TEST/data/Library/MobileSubstrate/DynamicLibraries/AppData.dylib"
+          test -x             "$TEST/data/Library/PreferenceBundles/AppDataPrefs.bundle/AppDataDPIPrefs"
 
-          test -f \
-            "$TEST/data/Library/MobileSubstrate/DynamicLibraries/AppData.plist"
+          test -f "$INFO"
 
-          test -f \
-            "$TEST/data/Library/PreferenceBundles/AppDataPrefs.bundle/AppDataDPIPrefs"
+          test -f             "$TEST/data/Library/PreferenceLoader/Preferences/AppDataPrefs.plist"
 
-          test -f \
-            "$TEST/data/Library/PreferenceBundles/AppDataPrefs.bundle/Info.plist"
+          plutil -lint "$INFO"
 
-          test -f \
-            "$TEST/data/Library/PreferenceLoader/Preferences/AppDataPrefs.plist"
+          test "$(plutil -extract CFBundlePackageType raw -o - "$INFO")" = "BNDL"
+          test "$(plutil -extract CFBundleExecutable raw -o - "$INFO")" = "AppDataDPIPrefs"
+          test "$(plutil -extract NSPrincipalClass raw -o - "$INFO")" = "ADDPIPreferencesController"
 
-          echo ""
+          xcrun lipo -verify_arch arm64 arm64e             "$TEST/data/Library/MobileSubstrate/DynamicLibraries/AppData.dylib"
+
+          xcrun lipo -verify_arch arm64 arm64e             "$TEST/data/Library/PreferenceBundles/AppDataPrefs.bundle/AppDataDPIPrefs"
+
+          SIZE="$(stat -f%z "$DEB")"
+          test "$SIZE" -gt 1000
+
           echo "========================================"
           echo "DEB VALIDATION PASSED"
           echo "========================================"
