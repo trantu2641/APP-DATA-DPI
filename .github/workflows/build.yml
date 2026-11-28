@@ -1,4 +1,3 @@
-```yaml
 name: Build AppData DPI RootHide
 
 on:
@@ -344,4 +343,3 @@ jobs:
           path: out/AppData-DPI-RootHide.deb
           if-no-files-found: error
           retention-days: 30
-```
