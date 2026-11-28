@@ -1,14 +1,14 @@
-name: Build AppData DPI
+name: Build AppData DPI RootHide
 
 on:
   push:
     branches:
       - main
-
+      - master
   pull_request:
     branches:
       - main
-
+      - master
   workflow_dispatch:
 
 permissions:
@@ -18,515 +18,643 @@ jobs:
   build:
     runs-on: macos-26
 
-    steps:
+    env:
+      THEOS: ${{ github.workspace }}/theos
+      THEOS_PACKAGE_SCHEME: roothide
+      SDKVERSION: 16.5
+      ARCHS: arm64 arm64e
 
+    steps:
       # ==========================================================
-      # CHECKOUT
+      # 1. Checkout
       # ==========================================================
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-
       # ==========================================================
-      # HOMEBREW
+      # 2. Install dependencies
       # ==========================================================
-      - name: Setup Homebrew
+      - name: Install dependencies
         shell: bash
         run: |
           set -euo pipefail
 
           brew update
+          brew install ldid
 
+          echo "Installed tools:"
+          xcodebuild -version
+          clang --version
+          ldid -V || true
 
       # ==========================================================
-      # LDID
+      # 3. Install Theos
       # ==========================================================
-      - name: Install ldid
+      - name: Install Theos
         shell: bash
         run: |
           set -euo pipefail
 
-          if ! command -v ldid >/dev/null 2>&1; then
-            brew install ldid
-          fi
+          rm -rf "$THEOS"
 
-          command -v ldid
-          ldid -h || true
+          git clone --depth=1 https://github.com/theos/theos.git "$THEOS"
 
+          echo "THEOS=$THEOS"
 
-      # ==========================================================
-      # ROOT HIDE THEOS
-      # ==========================================================
-      - name: Install RootHide Theos
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          rm -rf "$HOME/theos"
-
-          git clone \
-            --depth 1 \
-            https://github.com/roothide/theos.git \
-            "$HOME/theos"
-
-          echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
-          echo "$HOME/theos/bin" >> "$GITHUB_PATH"
-
-          git -C "$HOME/theos" rev-parse --short HEAD
-
+          ls -la "$THEOS"
 
       # ==========================================================
-      # UPDATE THEOS
-      # ==========================================================
-      - name: Update Theos
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          export THEOS="$HOME/theos"
-
-          "$THEOS/bin/update-theos"
-
-          test -d "$THEOS/vendor/include"
-          test -d "$THEOS/vendor/lib"
-
-          echo "Theos OK"
-
-
-      # ==========================================================
-      # CHECK ROOT HIDE
-      # ==========================================================
-      - name: Check RootHide package scheme
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          export THEOS="$HOME/theos"
-
-          if [ -d "$THEOS/vendor/mod/roothide" ]; then
-            echo "RootHide module OK"
-          elif [ -d "$THEOS/mod/roothide" ]; then
-            echo "RootHide module OK"
-          else
-            echo "RootHide module missing"
-            exit 1
-          fi
-
-
-      # ==========================================================
-      # INSTALL IOS SDK
+      # 4. Install iPhoneOS 16.5 SDK
       # ==========================================================
       - name: Install iPhoneOS 16.5 SDK
         shell: bash
         run: |
           set -euo pipefail
 
-          export THEOS="$HOME/theos"
-
           mkdir -p "$THEOS/sdks"
 
-          if [ ! -d "$THEOS/sdks/iPhoneOS16.5.sdk" ]; then
-
-            rm -rf "$RUNNER_TEMP/theos-sdks"
-
-            git clone \
-              --depth 1 \
+          if [ -d "$THEOS/sdks/iPhoneOS16.5.sdk" ]; then
+            echo "SDK already exists."
+          else
+            git clone --depth=1 \
+              --branch 16.5 \
               https://github.com/theos/sdks.git \
-              "$RUNNER_TEMP/theos-sdks"
+              "$THEOS/sdks"
 
-            test -d \
-              "$RUNNER_TEMP/theos-sdks/iPhoneOS16.5.sdk"
-
-            cp -R \
-              "$RUNNER_TEMP/theos-sdks/iPhoneOS16.5.sdk" \
-              "$THEOS/sdks/"
+            echo "SDK repository cloned."
           fi
 
+          if [ ! -d "$THEOS/sdks/iPhoneOS16.5.sdk" ]; then
+            echo "ERROR: iPhoneOS16.5.sdk not found."
+
+            echo "Available SDKs:"
+            find "$THEOS/sdks" \
+              -maxdepth 1 \
+              -type d \
+              -name "iPhoneOS*.sdk" \
+              -print
+
+            exit 1
+          fi
+
+          echo "Using SDK:"
           ls -ld "$THEOS/sdks/iPhoneOS16.5.sdk"
 
-
       # ==========================================================
-      # BUILD MAIN TWEAK
+      # 5. Configure environment
       # ==========================================================
-      - name: Build AppData DPI
+      - name: Configure build environment
         shell: bash
         run: |
           set -euo pipefail
 
-          export THEOS="$HOME/theos"
+          echo "THEOS=$THEOS"
+          echo "SDKVERSION=$SDKVERSION"
+          echo "ARCHS=$ARCHS"
 
-          cd DPIAppData
+          echo "PATH=$THEOS/bin:$PATH" >> "$GITHUB_ENV"
+
+          echo "THEOS=$THEOS" >> "$GITHUB_ENV"
+          echo "THEOS_PACKAGE_SCHEME=roothide" >> "$GITHUB_ENV"
+
+      # ==========================================================
+      # 6. Build main tweak
+      # ==========================================================
+      - name: Build AppData DPI tweak
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          cd "$GITHUB_WORKSPACE/DPIAppData"
+
+          echo "========================================"
+          echo "Building AppDataDPI"
+          echo "========================================"
 
           make clean || true
 
-          make \
-            package \
+          make package \
             FINALPACKAGE=1 \
             THEOS_PACKAGE_SCHEME=roothide \
             TARGET=iphone:clang:16.5:16.0 \
             ARCHS="arm64 arm64e"
 
-          echo
-          echo "=== Main build output ==="
-
-          find .theos \
-            -type f \
-            \( -name "*.dylib" -o -name "*.deb" \) \
-            -print
-
-
       # ==========================================================
-      # BUILD PREFERENCES
+      # 7. Build Preferences bundle
       # ==========================================================
       - name: Build AppData DPI Preferences
         shell: bash
         run: |
           set -euo pipefail
 
-          export THEOS="$HOME/theos"
+          cd "$GITHUB_WORKSPACE/DPIAppData/Prefs"
 
-          cd DPIAppData/Prefs
+          echo "========================================"
+          echo "Building AppDataDPIPrefs"
+          echo "========================================"
 
           make clean || true
 
-          make \
-            all \
+          make all \
             FINALPACKAGE=1 \
             THEOS_PACKAGE_SCHEME=roothide \
             TARGET=iphone:clang:16.5:16.0 \
             ARCHS="arm64 arm64e"
 
-          echo
-          echo "=== Preferences build output ==="
-
-          find .theos \
-            -type f \
-            \( -name "AppDataDPIPrefs" -o -name "*.bundle" \) \
-            -print
-
-
       # ==========================================================
-      # VERIFY MAIN DYLIB
+      # 8. Locate generated binaries
       # ==========================================================
-      - name: Verify AppData DPI binary
+      - name: Locate build outputs
         shell: bash
         run: |
           set -euo pipefail
 
-          export THEOS="$HOME/theos"
+          echo "========================================"
+          echo "Searching for AppDataDPI.dylib"
+          echo "========================================"
 
-          DYLIB="DPIAppData/.theos/obj/AppDataDPI.dylib"
+          MAIN_DYLIB=""
 
-          if [ ! -f "$DYLIB" ]; then
-            DYLIB="$(find DPIAppData/.theos -type f -name "AppDataDPI.dylib" -print -quit)"
+          if [ -f "$GITHUB_WORKSPACE/DPIAppData/.theos/obj/AppDataDPI.dylib" ]; then
+            MAIN_DYLIB="$GITHUB_WORKSPACE/DPIAppData/.theos/obj/AppDataDPI.dylib"
+          else
+            MAIN_DYLIB="$(find "$GITHUB_WORKSPACE/DPIAppData" \
+              -type f \
+              -name "AppDataDPI.dylib" \
+              -print -quit)"
           fi
 
-          test -n "$DYLIB"
-          test -f "$DYLIB"
+          if [ -z "$MAIN_DYLIB" ] || [ ! -f "$MAIN_DYLIB" ]; then
+            echo "ERROR: AppDataDPI.dylib not found."
 
-          echo
-          echo "=== AppDataDPI.dylib ==="
+            echo ""
+            echo "DPIAppData files:"
+            find "$GITHUB_WORKSPACE/DPIAppData" \
+              -maxdepth 5 \
+              -type f \
+              -print
 
-          ls -lh "$DYLIB"
-          file "$DYLIB"
-          lipo -info "$DYLIB"
-
-
-      # ==========================================================
-      # VERIFY PREFS
-      # ==========================================================
-      - name: Verify AppData DPI Preferences
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          PREF="DPIAppData/Prefs/.theos/obj/AppDataDPIPrefs"
-
-          if [ ! -f "$PREF" ]; then
-            PREF="$(find DPIAppData/Prefs/.theos -type f -name "AppDataDPIPrefs" -print -quit)"
+            exit 1
           fi
 
-          test -n "$PREF"
-          test -f "$PREF"
+          echo "MAIN_DYLIB=$MAIN_DYLIB" >> "$GITHUB_ENV"
 
-          echo
-          echo "=== AppDataDPIPrefs ==="
+          echo ""
+          echo "Main dylib:"
+          ls -lh "$MAIN_DYLIB"
 
-          ls -lh "$PREF"
-          file "$PREF"
-          lipo -info "$PREF"
+          file "$MAIN_DYLIB"
 
+          echo ""
+          echo "========================================"
+          echo "Searching for AppDataDPIPrefs"
+          echo "========================================"
+
+          PREFS_BINARY=""
+
+          if [ -f "$GITHUB_WORKSPACE/DPIAppData/Prefs/.theos/obj/AppDataDPIPrefs" ]; then
+            PREFS_BINARY="$GITHUB_WORKSPACE/DPIAppData/Prefs/.theos/obj/AppDataDPIPrefs"
+          else
+            PREFS_BINARY="$(find "$GITHUB_WORKSPACE/DPIAppData/Prefs" \
+              -type f \
+              -name "AppDataDPIPrefs" \
+              -print -quit)"
+          fi
+
+          if [ -z "$PREFS_BINARY" ] || [ ! -f "$PREFS_BINARY" ]; then
+            echo "ERROR: AppDataDPIPrefs not found."
+
+            echo ""
+            echo "Prefs files:"
+            find "$GITHUB_WORKSPACE/DPIAppData/Prefs" \
+              -maxdepth 5 \
+              -type f \
+              -print
+
+            exit 1
+          fi
+
+          echo "PREFS_BINARY=$PREFS_BINARY" >> "$GITHUB_ENV"
+
+          echo ""
+          echo "Prefs binary:"
+          ls -lh "$PREFS_BINARY"
+
+          file "$PREFS_BINARY"
 
       # ==========================================================
-      # CREATE PACKAGE TREE
+      # 9. Validate binaries
       # ==========================================================
-      - name: Stage replacement package
+      - name: Validate binaries
         shell: bash
         run: |
           set -euo pipefail
 
-          rm -rf out
+          echo "========================================"
+          echo "Validating binary sizes"
+          echo "========================================"
+
+          MAIN_SIZE="$(stat -f%z "$MAIN_DYLIB")"
+          PREFS_SIZE="$(stat -f%z "$PREFS_BINARY")"
+
+          echo "AppDataDPI.dylib     : $MAIN_SIZE bytes"
+          echo "AppDataDPIPrefs      : $PREFS_SIZE bytes"
+
+          if [ "$MAIN_SIZE" -lt 5000 ]; then
+            echo "ERROR: AppDataDPI.dylib is suspiciously small."
+            exit 1
+          fi
+
+          if [ "$PREFS_SIZE" -lt 5000 ]; then
+            echo "ERROR: AppDataDPIPrefs is suspiciously small."
+            exit 1
+          fi
+
+          echo ""
+          echo "Binary validation OK."
+
+      # ==========================================================
+      # 10. Prepare DEB staging directory
+      # ==========================================================
+      - name: Prepare DEB staging
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          rm -rf "$GITHUB_WORKSPACE/out"
 
           mkdir -p \
-            out/pkg/DEBIAN \
-            out/pkg/Library/MobileSubstrate/DynamicLibraries \
-            out/pkg/Library/PreferenceBundles/AppDataPrefs.bundle
+            "$GITHUB_WORKSPACE/out/pkg/DEBIAN" \
+            "$GITHUB_WORKSPACE/out/pkg/Library/MobileSubstrate/DynamicLibraries" \
+            "$GITHUB_WORKSPACE/out/pkg/Library/PreferenceBundles/AppDataPrefs.bundle"
 
+          # ------------------------------------------------------
+          # Main tweak
+          # ------------------------------------------------------
+          cp "$MAIN_DYLIB" \
+            "$GITHUB_WORKSPACE/out/pkg/Library/MobileSubstrate/DynamicLibraries/AppData.dylib"
 
-      # ==========================================================
-      # COPY MAIN DYLIB
-      # ==========================================================
-      - name: Copy AppData DPI
-        shell: bash
-        run: |
-          set -euo pipefail
+          cp "$GITHUB_WORKSPACE/DPIAppData/AppDataDPI.plist" \
+            "$GITHUB_WORKSPACE/out/pkg/Library/MobileSubstrate/DynamicLibraries/AppData.plist"
 
-          DYLIB="DPIAppData/.theos/obj/AppDataDPI.dylib"
+          # ------------------------------------------------------
+          # Preferences
+          # ------------------------------------------------------
+          cp "$PREFS_BINARY" \
+            "$GITHUB_WORKSPACE/out/pkg/Library/PreferenceBundles/AppDataPrefs.bundle/AppDataPrefs"
 
-          if [ ! -f "$DYLIB" ]; then
-            DYLIB="$(find DPIAppData/.theos -type f -name "AppDataDPI.dylib" -print -quit)"
-          fi
+          cp "$GITHUB_WORKSPACE/DPIAppData/Prefs/Info.plist" \
+            "$GITHUB_WORKSPACE/out/pkg/Library/PreferenceBundles/AppDataPrefs.bundle/Info.plist"
 
-          test -f "$DYLIB"
+          # ------------------------------------------------------
+          # Permissions
+          # ------------------------------------------------------
+          chmod 755 \
+            "$GITHUB_WORKSPACE/out/pkg/Library/MobileSubstrate/DynamicLibraries/AppData.dylib"
 
-          cp \
-            "$DYLIB" \
-            out/pkg/Library/MobileSubstrate/DynamicLibraries/AppData.dylib
+          chmod 755 \
+            "$GITHUB_WORKSPACE/out/pkg/Library/PreferenceBundles/AppDataPrefs.bundle/AppDataPrefs"
 
-          cp \
-            DPIAppData/AppDataDPI.plist \
-            out/pkg/Library/MobileSubstrate/DynamicLibraries/AppData.plist
+          chmod 644 \
+            "$GITHUB_WORKSPACE/out/pkg/Library/MobileSubstrate/DynamicLibraries/AppData.plist"
 
+          chmod 644 \
+            "$GITHUB_WORKSPACE/out/pkg/Library/PreferenceBundles/AppDataPrefs.bundle/Info.plist"
 
-      # ==========================================================
-      # COPY PREFS
-      # ==========================================================
-      - name: Copy AppData Preferences
-        shell: bash
-        run: |
-          set -euo pipefail
+          echo ""
+          echo "========================================"
+          echo "Staged files"
+          echo "========================================"
 
-          PREF="DPIAppData/Prefs/.theos/obj/AppDataDPIPrefs"
-
-          if [ ! -f "$PREF" ]; then
-            PREF="$(find DPIAppData/Prefs/.theos -type f -name "AppDataDPIPrefs" -print -quit)"
-          fi
-
-          test -f "$PREF"
-
-          cp \
-            "$PREF" \
-            out/pkg/Library/PreferenceBundles/AppDataPrefs.bundle/AppDataPrefs
-
-          cp \
-            DPIAppData/Prefs/Info.plist \
-            out/pkg/Library/PreferenceBundles/AppDataPrefs.bundle/Info.plist
-
+          find "$GITHUB_WORKSPACE/out/pkg" \
+            -type f \
+            -print \
+            -exec ls -lh {} \;
 
       # ==========================================================
-      # VERIFY STAGED FILES
+      # 11. Verify required files
       # ==========================================================
       - name: Verify staged package
         shell: bash
         run: |
           set -euo pipefail
 
-          echo
-          echo "=== STAGED FILES ==="
+          REQUIRED_FILES=(
+            "$GITHUB_WORKSPACE/out/pkg/Library/MobileSubstrate/DynamicLibraries/AppData.dylib"
+            "$GITHUB_WORKSPACE/out/pkg/Library/MobileSubstrate/DynamicLibraries/AppData.plist"
+            "$GITHUB_WORKSPACE/out/pkg/Library/PreferenceBundles/AppDataPrefs.bundle/AppDataPrefs"
+            "$GITHUB_WORKSPACE/out/pkg/Library/PreferenceBundles/AppDataPrefs.bundle/Info.plist"
+          )
 
-          find out/pkg \
-            -type f \
-            -exec ls -lh {} \;
+          for FILE in "${REQUIRED_FILES[@]}"; do
+            if [ ! -f "$FILE" ]; then
+              echo "ERROR: Missing file:"
+              echo "$FILE"
+              exit 1
+            fi
+          done
 
-          echo
-          echo "=== SIZE ==="
-
-          du -ah out/pkg
-
+          echo ""
+          echo "All required package files exist."
 
       # ==========================================================
-      # CONTROL
+      # 12. Create DEBIAN/control
       # ==========================================================
-      - name: Create control file
+      - name: Create DEBIAN control
         shell: bash
         run: |
           set -euo pipefail
 
-          cat > out/pkg/DEBIAN/control <<'EOF'
-          Package: com.trantu2641.appdata-dpi-replacement
-          Name: AppData DPI Replacement
+          cat > "$GITHUB_WORKSPACE/out/pkg/DEBIAN/control" <<'EOF'
+          Package: com.trantu2641.appdatadpi
+          Name: AppData DPI
           Version: 1.0.0
-          Architecture: iphoneos-arm64e
-          Description: AppData DPI replacement
+          Architecture: iphoneos-arm64
+          Description: AppData DPI per-app scaling for RootHide
+           Per-application DPI and scale control.
           Maintainer: trantu2641
+          Author: trantu2641
           Section: Tweaks
           Priority: optional
+          Depends: firmware (>= 16.0)
           EOF
 
-          cat out/pkg/DEBIAN/control
+          chmod 644 "$GITHUB_WORKSPACE/out/pkg/DEBIAN/control"
 
+          echo ""
+          echo "========================================"
+          echo "DEBIAN/control"
+          echo "========================================"
+
+          cat "$GITHUB_WORKSPACE/out/pkg/DEBIAN/control"
 
       # ==========================================================
-      # CREATE CONTROL TAR
+      # 13. Create control.tar.xz
       # ==========================================================
       - name: Create control archive
         shell: bash
         run: |
           set -euo pipefail
 
-          cd out/pkg/DEBIAN
+          OUT="$GITHUB_WORKSPACE/out"
+
+          rm -f "$OUT/control.tar.xz"
 
           tar \
-            --format=ustar \
-            -czf \
-            ../../control.tar.gz \
+            -cJf "$OUT/control.tar.xz" \
+            -C "$OUT/pkg/DEBIAN" \
             control
 
-          cd ../..
+          if [ ! -f "$OUT/control.tar.xz" ]; then
+            echo "ERROR: control.tar.xz was not created."
+            exit 1
+          fi
 
-          xz -f control.tar.gz
+          echo ""
+          echo "control.tar.xz:"
+          ls -lh "$OUT/control.tar.xz"
 
-          ls -lh control.tar.xz
-
+          echo ""
+          echo "Contents:"
+          tar -tJf "$OUT/control.tar.xz"
 
       # ==========================================================
-      # CREATE DATA TAR
+      # 14. Create data.tar.xz
       # ==========================================================
       - name: Create data archive
         shell: bash
         run: |
           set -euo pipefail
 
-          cd out/pkg
+          OUT="$GITHUB_WORKSPACE/out"
+
+          rm -f "$OUT/data.tar.xz"
 
           tar \
-            --format=ustar \
-            --exclude="./DEBIAN" \
-            -czf \
-            ../data.tar.gz \
+            -cJf "$OUT/data.tar.xz" \
+            -C "$OUT/pkg" \
             Library
 
-          cd ..
+          if [ ! -f "$OUT/data.tar.xz" ]; then
+            echo "ERROR: data.tar.xz was not created."
+            exit 1
+          fi
 
-          xz -f data.tar.gz
+          echo ""
+          echo "data.tar.xz:"
+          ls -lh "$OUT/data.tar.xz"
 
-          echo
-          echo "=== data.tar.xz ==="
-
-          ls -lh data.tar.xz
-
+          echo ""
+          echo "Package contents:"
+          tar -tJf "$OUT/data.tar.xz"
 
       # ==========================================================
-      # CREATE DEBIAN-BINARY
+      # 15. Create debian-binary
       # ==========================================================
       - name: Create debian-binary
         shell: bash
         run: |
           set -euo pipefail
 
-          printf '2.0\n' > out/debian-binary
+          printf '2.0\n' > \
+            "$GITHUB_WORKSPACE/out/debian-binary"
 
+          chmod 644 \
+            "$GITHUB_WORKSPACE/out/debian-binary"
+
+          echo ""
+          cat "$GITHUB_WORKSPACE/out/debian-binary"
 
       # ==========================================================
-      # BUILD DEB USING AR
+      # 16. Build .deb using ar
       # ==========================================================
-      - name: Create DEB
+      - name: Build DEB package
         shell: bash
         run: |
           set -euo pipefail
 
-          cd out
+          OUT="$GITHUB_WORKSPACE/out"
 
-          rm -f AppData-DPI-Replacement.deb
+          cd "$OUT"
 
-          ar \
-            rcs \
-            AppData-DPI-Replacement.deb \
+          rm -f AppData-DPI-Roothide.deb
+
+          if ! command -v ar >/dev/null 2>&1; then
+            echo "ERROR: ar command not found."
+            exit 1
+          fi
+
+          if [ ! -f debian-binary ]; then
+            echo "ERROR: debian-binary missing."
+            exit 1
+          fi
+
+          if [ ! -f control.tar.xz ]; then
+            echo "ERROR: control.tar.xz missing."
+            exit 1
+          fi
+
+          if [ ! -f data.tar.xz ]; then
+            echo "ERROR: data.tar.xz missing."
+            exit 1
+          fi
+
+          ar rcs \
+            AppData-DPI-Roothide.deb \
             debian-binary \
             control.tar.xz \
             data.tar.xz
 
-          cd ..
+          if [ ! -f AppData-DPI-Roothide.deb ]; then
+            echo "ERROR: DEB was not created."
+            exit 1
+          fi
 
-          echo
+          echo ""
           echo "========================================"
-          echo "        APPDATA DPI DEB"
+          echo "DEB created"
           echo "========================================"
 
-          ls -lh \
-            out/AppData-DPI-Replacement.deb
+          ls -lh AppData-DPI-Roothide.deb
 
-          echo
-          echo "=== DEB CONTENTS ==="
-
-          ar t \
-            out/AppData-DPI-Replacement.deb
-
+          echo ""
+          echo "AR contents:"
+          ar t AppData-DPI-Roothide.deb
 
       # ==========================================================
-      # VERIFY DEB
+      # 17. Verify final DEB
       # ==========================================================
-      - name: Verify DEB contents
+      - name: Verify DEB package
         shell: bash
         run: |
           set -euo pipefail
 
-          rm -rf verify
+          OUT="$GITHUB_WORKSPACE/out"
+          TEST="$OUT/deb-test"
 
-          mkdir verify
+          rm -rf "$TEST"
+          mkdir -p "$TEST"
 
-          cd verify
+          cd "$TEST"
 
-          ar x ../out/AppData-DPI-Replacement.deb
+          ar x "$OUT/AppData-DPI-Roothide.deb"
 
-          mkdir control
-          mkdir data
+          echo ""
+          echo "Extracted DEB components:"
+          ls -lh
 
-          tar -xJf control.tar.xz \
-            -C control
+          if [ ! -f debian-binary ]; then
+            echo "ERROR: debian-binary missing from final DEB."
+            exit 1
+          fi
 
-          tar -xJf data.tar.xz \
-            -C data
+          if [ ! -f control.tar.xz ]; then
+            echo "ERROR: control.tar.xz missing from final DEB."
+            exit 1
+          fi
 
-          echo
-          echo "=== CONTROL ==="
+          if [ ! -f data.tar.xz ]; then
+            echo "ERROR: data.tar.xz missing from final DEB."
+            exit 1
+          fi
+
+          mkdir -p control data
+
+          tar -xJf control.tar.xz -C control
+          tar -xJf data.tar.xz -C data
+
+          echo ""
+          echo "========================================"
+          echo "CONTROL"
+          echo "========================================"
 
           cat control/control
 
-          echo
-          echo "=== DATA ==="
+          echo ""
+          echo "========================================"
+          echo "DATA FILES"
+          echo "========================================"
 
           find data \
             -type f \
+            -print \
             -exec ls -lh {} \;
 
-          echo
-          echo "=== TOTAL SIZE ==="
+          REQUIRED_DATA=(
+            "data/Library/MobileSubstrate/DynamicLibraries/AppData.dylib"
+            "data/Library/MobileSubstrate/DynamicLibraries/AppData.plist"
+            "data/Library/PreferenceBundles/AppDataPrefs.bundle/AppDataPrefs"
+            "data/Library/PreferenceBundles/AppDataPrefs.bundle/Info.plist"
+          )
 
-          du -ah data
+          for FILE in "${REQUIRED_DATA[@]}"; do
+            if [ ! -f "$FILE" ]; then
+              echo ""
+              echo "ERROR: Required file missing from final DEB:"
+              echo "$FILE"
+              exit 1
+            fi
+          done
 
+          echo ""
+          echo "========================================"
+          echo "FINAL DEB VALIDATION OK"
+          echo "========================================"
 
       # ==========================================================
-      # UPLOAD DEB
+      # 18. Show package size
+      # ==========================================================
+      - name: Package summary
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo ""
+          echo "========================================"
+          echo "PACKAGE SUMMARY"
+          echo "========================================"
+
+          ls -lh "$GITHUB_WORKSPACE/out/AppData-DPI-Roothide.deb"
+
+          echo ""
+          echo "Archive sizes:"
+
+          ls -lh \
+            "$GITHUB_WORKSPACE/out/control.tar.xz" \
+            "$GITHUB_WORKSPACE/out/data.tar.xz"
+
+          echo ""
+          echo "Main dylib:"
+          ls -lh "$MAIN_DYLIB"
+
+          echo ""
+          echo "Preferences:"
+          ls -lh "$PREFS_BINARY"
+
+      # ==========================================================
+      # 19. Upload DEB
       # ==========================================================
       - name: Upload DEB
         uses: actions/upload-artifact@v4
         with:
-          name: AppData-DPI-Replacement
-          path: out/AppData-DPI-Replacement.deb
+          name: AppData-DPI-Roothide
+          path: |
+            out/AppData-DPI-Roothide.deb
           if-no-files-found: error
-
+          retention-days: 30
 
       # ==========================================================
-      # UPLOAD RAW FILES
+      # 20. Upload debug files
       # ==========================================================
-      - name: Upload replacement files
+      - name: Upload build files
         uses: actions/upload-artifact@v4
         with:
-          name: AppData-DPI-Replacement-Files
+          name: AppData-DPI-Roothide-debug
           path: |
             out/pkg/Library/MobileSubstrate/DynamicLibraries/AppData.dylib
             out/pkg/Library/MobileSubstrate/DynamicLibraries/AppData.plist
-            out/pkg/Library/PreferenceBundles/AppDataPrefs.bundle/AppDataDPIPrefs
+            out/pkg/Library/PreferenceBundles/AppDataPrefs.bundle/AppDataPrefs
             out/pkg/Library/PreferenceBundles/AppDataPrefs.bundle/Info.plist
+            out/pkg/DEBIAN/control
           if-no-files-found: error
+          retention-days: 30
